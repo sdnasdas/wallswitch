@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WallSwitch 隐私政策</title>
+<style>
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; line-height: 1.75; color: #333; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; margin-top: 1.8em; border-bottom: 1px solid #eee; padding-bottom: 6px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+  th, td { border: 1px solid #ddd; padding: 8px 10px; text-align: left; font-size: 0.92rem; }
+  th { background: #f6f6f6; }
+  code { background: #f4f4f4; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+  .highlight { background: #fffbe6; border: 1px solid #e6d900; border-radius: 8px; padding: 10px 14px; }
+</style>
+</head>
+<body>
+
+<h1>WallSwitch 隐私政策</h1>
+<p><strong>更新日期：2026 年 11 月 30 日</strong>（生效日期：同更新日期）</p>
+
+<div class="highlight">
+<p>WallSwitch（以下称「本应用」）是一款纯本地壁纸管理工具。<strong>我们不收集、不上传、不分享任何个人信息</strong>。本应用不包含任何第三方统计、广告或分析 SDK。您的全部数据只保存在您自己的设备上。</p>
+</div>
+
+<p>本政策由应用开发者（个人开发者，以下称「我们」）制定，说明本应用如何处理信息、使用系统权限，以及您的权利。使用本应用即表示您已阅读并同意本政策。</p>
+
+<h2>一、我们收集哪些信息</h2>
+<p><strong>无。</strong>本应用不要求注册、不收集手机号/邮箱等任何身份信息、不采集设备标识符、不内置任何统计或广告 SDK、不向任何服务器上传您的数据。</p>
+
+<h2>二、数据存储位置</h2>
+<ul>
+  <li><strong>应用私有目录</strong>：您导入的图片、裁剪后的成品图、缩略图与壁纸库索引，均保存在应用私有存储中，只有本应用可以访问；卸载应用即一并删除。</li>
+  <li><strong>导出目录</strong>：仅当您主动使用「导出壁纸」「备份整库」或「公共日志」功能时，文件才会写入您指定的目录（默认为「下载」目录下的 <code>wallswitch</code> 文件夹）。该写入行为完全由您在应用内主动触发，我们不自动上传任何数据。</li>
+</ul>
+
+<h2>三、系统权限使用说明</h2>
+<p>本应用仅在实现功能所必需的范围内申请以下系统权限：</p>
+<table>
+  <tr><th>权限</th><th>用途</th></tr>
+  <tr><td>设置壁纸（SET_WALLPAPER）</td><td>核心功能：将您选择的图片设为桌面壁纸或锁屏壁纸。</td></tr>
+  <tr><td>读取图片（READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE）</td><td>仅在您主动使用「保存当前壁纸」「从相册导入」等功能时，读取您选中的图片文件。我们不批量扫描您的相册。</td></tr>
+  <tr><td>开机启动（RECEIVE_BOOT_COMPLETED）</td><td>手机重启后恢复您设定的壁纸自动切换计划。</td></tr>
+  <tr><td>发送通知（POST_NOTIFICATIONS）</td><td>在切换壁纸时展示提示通知（可关闭；未授权则不发通知）。</td></tr>
+  <tr><td>忽略电池优化（REQUEST_IGNORE_BATTERY_OPTIMIZATIONS）</td><td>保证壁纸定时切换在后台可靠运行。是否授权完全由您决定，拒绝后应用仍可使用，仅自动切换可能不准确。</td></tr>
+  <tr><td>访问网络（INTERNET）</td><td>仅用于检查应用新版本（访问 GitHub 公开接口）与下载更新安装包。不传输您的任何个人数据或图片。</td></tr>
+  <tr><td>安装应用（REQUEST_INSTALL_PACKAGES）</td><td>仅当您在应用内主动点击「安装更新」时，拉起系统安装页安装已下载的更新包。</td></tr>
+</table>
+
+<h2>四、网络请求说明</h2>
+<p>本应用仅在您手动触发「检查更新」或应用内更新流程时访问网络，目标为 GitHub 的公开发布接口。除此之外本应用不发起任何网络请求。</p>
+
+<h2>五、未成年人保护</h2>
+<p>本应用不收集任何信息，不包含任何社交或内容分享功能，未成年人可安全使用。</p>
+
+<h2>六、政策更新</h2>
+<p>若本应用的功能变化导致信息处理方式变化，我们会在本页面更新政策并标注更新日期。建议您定期查阅。</p>
+
+<h2>七、联系我们</h2>
+<p>如对本政策有任何疑问，可通过邮箱 <strong>{YOUR_CONTACT_EMAIL}</strong> 联系我们，我们将在 15 个工作日内回复。</p>
+
+</body>
+</html>

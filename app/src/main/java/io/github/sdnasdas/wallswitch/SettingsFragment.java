@@ -195,6 +195,11 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         click("update_source", this::pickUpdateSource);
         toggle("auto_update", on -> UpdateChecker.setAutoCheck(requireContext(), on));
         click("update", () -> host().onUpdateRowTapped());
+        // 开发期验证开关：关掉即免费态，此刻页立刻换布局
+        toggle("dev_pro_enabled", on -> {
+            ProGate.setPro(requireContext(), on);
+            host().onDevProModeChanged();
+        });
     }
 
     @Override
@@ -522,6 +527,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         });
         checked("night_filter", () -> Switcher.nightFilterEnabled(ctx));
         checked("bottom_nav_capsule", () -> host().capsuleNavEnabled());
+        checked("dev_pro_enabled", () -> ProGate.isPro(ctx));
         summary("night_period", () -> getString(R.string.night_period_summary,
                 hourText(Switcher.nightStartMinutes(ctx)), hourText(Switcher.nightEndMinutes(ctx))));
         summary("transition", this::transitionLabel);

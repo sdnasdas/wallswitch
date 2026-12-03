@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0F2A2E"/><stop offset="0.55" stop-color="#2E7D77"/><stop offset="1" stop-color="#9FE3D0"/>
+    </linearGradient>
+    <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2B1F2E"/><stop offset="0.55" stop-color="#76507A"/><stop offset="1" stop-color="#EAB8B0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="1920" fill="#0E0F12"/>
+  <text x="96" y="300" fill="#F5F3EE" font-size="116" font-weight="700" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">实况照片</text>
+  <text x="96" y="432" fill="#FF7A45" font-size="116" font-weight="700" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">也能当壁纸</text>
+
+  <g transform="rotate(-10 300 960)" opacity="0.28">
+    <rect x="120" y="580" width="340" height="760" rx="44" fill="url(#g2)"/>
+  </g>
+  <g transform="rotate(-4 480 950)" opacity="0.55">
+    <rect x="320" y="560" width="350" height="780" rx="44" fill="url(#g1)"/>
+  </g>
+  <rect x="540" y="540" width="360" height="800" rx="46" fill="url(#g1)"/>
+
+  <g stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="3" stroke-linecap="round">
+    <line x1="120" y1="1180" x2="120" y2="1320"/>
+    <line x1="160" y1="1150" x2="160" y2="1350"/>
+    <line x1="200" y1="1190" x2="200" y2="1310"/>
+  </g>
+
+  <text x="96" y="1560" fill="#8C9199" font-size="34" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">会动的桌面，只在你抬眼的一瞬</text>
+  <line x1="96" y1="1620" x2="984" y2="1620" stroke="#2A2C31" stroke-width="2"/>
+  <text x="96" y="1720" fill="#F5F3EE" font-size="52" font-weight="700" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">分刻</text>
+  <text x="984" y="1720" fill="#8C9199" font-size="28" text-anchor="end" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">华为应用市场搜索</text>
+</svg>

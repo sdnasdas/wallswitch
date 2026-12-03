@@ -40,6 +40,11 @@
                     layout="@layout/page_gallery"
                     android:visibility="gone" />
 
+                <include
+                    android:id="@+id/page_ranking"
+                    layout="@layout/page_ranking"
+                    android:visibility="gone" />
+
                 <LinearLayout
                     android:id="@+id/page_settings"
                     android:background="@color/page_bg"

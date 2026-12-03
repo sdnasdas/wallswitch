@@ -175,7 +175,7 @@ public class MainActivity extends AppCompatActivity {
     // ---- 页面骨架 ----
     private BottomNavigationView bottomNav;
     private LiquidGlassView navGlass;
-    View pageNow, pageGallery, pageLibrary, pageSettings, pageSettingsSecondary,
+    View pageNow, pageGallery, pageRanking, pageLibrary, pageSettings, pageSettingsSecondary,
             pageDetail, pageLog, selectionBar;
     private int currentTab;
     UiMotion motion;
@@ -276,6 +276,8 @@ public class MainActivity extends AppCompatActivity {
     final WallpaperActions actions = new WallpaperActions(this);
     // ---- 图库页（库卡片网格/三态/排序/删库） ----
     final GalleryController gallery = new GalleryController(this);
+    // ---- 排行榜页（桌面/锁屏上屏次数排行，数据在 WallpaperStats） ----
+    final RankingController ranking = new RankingController(this);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -309,6 +311,7 @@ public class MainActivity extends AppCompatActivity {
         navGlass = findViewById(R.id.nav_glass);
         pageNow = findViewById(R.id.page_now);
         pageGallery = findViewById(R.id.page_gallery);
+        pageRanking = findViewById(R.id.page_ranking);
         pageLibrary = findViewById(R.id.page_library);
         pageSettings = findViewById(R.id.page_settings);
         pageSettingsSecondary = findViewById(R.id.page_settings_secondary);
@@ -324,6 +327,7 @@ public class MainActivity extends AppCompatActivity {
         setupInsets();
         setupNowPage();
         setupGalleryPage();
+        setupRankingPage();
         setupLibraryPage();
         setupDetailPage();
         setupSwitchLogPage();
@@ -524,6 +528,10 @@ public class MainActivity extends AppCompatActivity {
 
     void applyBottomNavStyle() {
         capsuleNav = capsuleNavEnabled();
+        // 菜单到四栏起，BottomNavigationView 默认（LABEL_VISIBILITY_AUTO）只给选中项出文字；
+        // 四个词都是两个字放得下，强制全部常显，跟三栏时代的观感对齐（v3.197）
+        bottomNav.setLabelVisibilityMode(
+                com.google.android.material.bottomnavigation.LabelVisibilityMode.LABEL_VISIBILITY_LABELED);
         ViewGroup parent = (ViewGroup) bottomNav.getParent();
         ViewGroup target = capsuleNav ? navGlass : findViewById(R.id.main_column);
         ViewGroup.LayoutParams lp;
@@ -572,6 +580,8 @@ public class MainActivity extends AppCompatActivity {
         navMenu.findItem(R.id.nav_now).setIcon(capsuleNav ? R.drawable.ic_nav_now_filled : R.drawable.ic_nav_now);
         navMenu.findItem(R.id.nav_gallery).setIcon(
                 capsuleNav ? R.drawable.ic_nav_gallery_filled : R.drawable.ic_photo_library);
+        navMenu.findItem(R.id.nav_ranking).setIcon(
+                capsuleNav ? R.drawable.ic_nav_ranking_filled : R.drawable.ic_nav_ranking);
         navMenu.findItem(R.id.nav_settings).setIcon(
                 capsuleNav ? R.drawable.ic_nav_settings_filled : R.drawable.ic_settings);
         bottomNav.requestApplyInsets();
@@ -582,6 +592,11 @@ public class MainActivity extends AppCompatActivity {
     void setCapsuleNavEnabled(boolean on) {
         prefs.edit().putBoolean(KEY_BOTTOM_NAV_CAPSULE, on).apply();
         applyBottomNavStyle();
+    }
+
+    /** 设置页拨动开发用 PRO 开关：立刻按新的权益重绑此刻页两卡。 */
+    void onDevProModeChanged() {
+        refreshNowPage();
     }
 
 
@@ -641,6 +656,7 @@ public class MainActivity extends AppCompatActivity {
             gallery.exitGalleryMode();
         }
         View target = id == R.id.nav_gallery ? pageGallery
+                : id == R.id.nav_ranking ? pageRanking
                 : id == R.id.nav_settings ? pageSettings : pageNow;
         currentTab = id;
         updateBottomNav();
@@ -649,6 +665,8 @@ public class MainActivity extends AppCompatActivity {
             try {
                 if (id == R.id.nav_gallery) {
                     gallery.refreshLibs();
+                } else if (id == R.id.nav_ranking) {
+                    ranking.refreshRanking();
                 } else if (id == R.id.nav_settings) {
                     androidx.fragment.app.Fragment fragment = getSupportFragmentManager()
                             .findFragmentById(R.id.settings_container);
@@ -665,6 +683,7 @@ public class MainActivity extends AppCompatActivity {
         if (animate) {
             motion.replace(target, prepare, () -> {
                 if (id == R.id.nav_settings) return settingsReady(R.id.settings_container);
+                if (id == R.id.nav_ranking) return ranking.prepareVisible();
                 return id != R.id.nav_gallery || gallery.prepareVisible();
             });
         } else {
@@ -1326,12 +1345,18 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void refreshNowPage() {
+    void refreshNowPage() {
         refreshSlotCards();
         refreshTakeoverUi();
         refreshTimerStatus();
         refreshSwitchLogRow();
         refreshPinnedCard();
+        // 免费态不该出现「桌面 / 锁屏」：快捷设置的副标题跟着权益换一句
+        TextView quickHint = findViewById(R.id.tv_quick_set_hint);
+        if (quickHint != null) {
+            quickHint.setText(ProGate.isPro(this)
+                    ? R.string.design_quick_set_hint : R.string.design_quick_set_hint_free);
+        }
     }
 
     /** 两面预览卡重绑（老名字留着：切换、改槽位、改配色之后各处都调它）。 */
@@ -1353,14 +1378,81 @@ public class MainActivity extends AppCompatActivity {
         v.lib.setTextColor(inkColor);
         v.next.setTextColor(dimColor);
         v.desc.setTextColor(dimColor);
-        v.scopeIcon.setImageResource(v.forHome ? R.drawable.ic_home : R.drawable.ic_lock);
-        v.scopeIcon.setImageTintList(ink);
         v.prev.setIconTint(ink);
         v.pause.setIconTint(ink);
         v.nextBtn.setIconTint(ink);
         ((ImageView) v.card.findViewById(R.id.btn_now_settings)).setImageTintList(ink);
         v.lib.setCompoundDrawableTintList(ink);
+
+        if (!ProGate.isPro(this)) {
+            bindFreeScope(v, dimColor);
+            return;
+        }
+
+        // PRO 态：把免费态改过的可见性与点按恢复成「一面」的样子
+        v.scopeIcon.setVisibility(View.VISIBLE);
+        v.prev.setVisibility(View.VISIBLE);
+        v.pause.setVisibility(View.VISIBLE);
+        v.nextBtn.setVisibility(View.VISIBLE);
+        v.card.findViewById(R.id.btn_now_settings).setVisibility(View.VISIBLE);
+        View preview = v.card.findViewById(R.id.now_preview);
+        preview.setOnClickListener(vv -> openScopeDetail(v.forHome));
+        View.OnLongClickListener openSettings = vv -> {
+            showSlotSettingsSheet(v.forHome);
+            return true;
+        };
+        v.card.setOnLongClickListener(openSettings);
+        preview.setOnLongClickListener(openSettings);
+        v.lib.setOnLongClickListener(openSettings);
+        v.lib.setOnClickListener(vv -> openScopeLibrary(v.forHome));
+
+        v.scopeIcon.setImageResource(v.forHome ? R.drawable.ic_home : R.drawable.ic_lock);
+        v.scopeIcon.setImageTintList(ink);
         v.scope.setText(v.forHome ? R.string.now_scope_home : R.string.now_scope_lock);
+        bindScopeData(v, dimColor, false);
+    }
+
+    /**
+     * 免费态的一面：不再出现「桌面 / 锁屏」。
+     * 左卡 = 当前在屏那张（沿用桌面槽位与三颗键），右卡 = 顺序模式下即将换上的那张，点整卡直接切过去。
+     */
+    private void bindFreeScope(ScopeViews v, int dimColor) {
+        v.scopeIcon.setVisibility(View.GONE);
+        v.scope.setText(v.forHome ? R.string.free_scope_current : R.string.free_scope_next);
+        if (v.forHome) {
+            v.prev.setVisibility(View.VISIBLE);
+            v.pause.setVisibility(View.VISIBLE);
+            v.nextBtn.setVisibility(View.VISIBLE);
+            v.card.findViewById(R.id.btn_now_settings).setVisibility(View.VISIBLE);
+            View preview = v.card.findViewById(R.id.now_preview);
+            preview.setOnClickListener(vv -> openScopeDetail(true));
+            View.OnLongClickListener openSettings = vv -> {
+                showSlotSettingsSheet(true);
+                return true;
+            };
+            v.card.setOnLongClickListener(openSettings);
+            preview.setOnLongClickListener(openSettings);
+            v.lib.setOnLongClickListener(openSettings);
+            v.lib.setOnClickListener(vv -> openScopeLibrary(true));
+            bindScopeData(v, dimColor, true);
+            return;
+        }
+        // 右卡只做「预告 + 一键换上」，不配置、不暂停
+        v.prev.setVisibility(View.GONE);
+        v.pause.setVisibility(View.GONE);
+        v.nextBtn.setVisibility(View.GONE);
+        v.card.findViewById(R.id.btn_now_settings).setVisibility(View.GONE);
+        View preview = v.card.findViewById(R.id.now_preview);
+        preview.setOnClickListener(vv -> slotSwitchNow(true));
+        preview.setOnLongClickListener(null);
+        v.card.setOnLongClickListener(null);
+        v.lib.setOnClickListener(null);
+        v.lib.setOnLongClickListener(null);
+        bindFreeNextData(v, dimColor);
+    }
+
+    /** 一面的上屏数据（PRO 两面与免费左卡共用）。freeMode 只影响空状态那颗占位图标。 */
+    private void bindScopeData(ScopeViews v, int dimColor, boolean freeMode) {
         boolean paused = LibraryStore.slotPaused(this, v.forHome);
         v.pause.setIconResource(paused ? R.drawable.ic_play : R.drawable.ic_pause);
         v.pause.setContentDescription(getString(paused ? R.string.design_resume_switch : R.string.design_pause_switch));
@@ -1378,7 +1470,8 @@ public class MainActivity extends AppCompatActivity {
             v.desc.setText(R.string.slot_unset);
             v.thumb.setTag(null);
             v.thumb.setScaleType(ImageView.ScaleType.CENTER);
-            v.thumb.setImageResource(v.forHome ? R.drawable.ic_home : R.drawable.ic_lock);
+            v.thumb.setImageResource(freeMode ? R.drawable.ic_tab_wallpaper
+                    : (v.forHome ? R.drawable.ic_home : R.drawable.ic_lock));
             v.thumb.setImageTintList(ColorStateList.valueOf(dimColor));
             return;
         }
@@ -1394,6 +1487,36 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         images.full(v.thumb, id, "p:", getResources().getDisplayMetrics().widthPixels);
+    }
+
+    /** 免费态右卡：预告顺序模式下即将换上的那张；随机模式没有可预告的下一张。 */
+    private void bindFreeNextData(ScopeViews v, int dimColor) {
+        LibraryStore.Library lib = LibraryStore.slotLib(this, true);
+        if (lib == null) {
+            v.lib.setText(R.string.now_unset_lib);
+            v.desc.setText(R.string.slot_unset);
+            v.next.setText(R.string.now_unset_desc);
+            v.thumb.setTag(null);
+            v.thumb.setScaleType(ImageView.ScaleType.CENTER);
+            v.thumb.setImageResource(R.drawable.ic_tab_wallpaper);
+            v.thumb.setImageTintList(ColorStateList.valueOf(dimColor));
+            return;
+        }
+        v.lib.setText(lib.name);
+        v.desc.setText(R.string.free_next_hint);
+        String nextId = Switcher.peekNext(this, lib.id, true);
+        if (nextId == null) {
+            v.next.setText(R.string.free_next_unknown);
+            v.thumb.setTag(null);
+            v.thumb.setScaleType(ImageView.ScaleType.CENTER);
+            v.thumb.setImageResource(R.drawable.ic_tab_wallpaper);
+            v.thumb.setImageTintList(ColorStateList.valueOf(dimColor));
+            return;
+        }
+        v.next.setText(R.string.free_next_soon);
+        v.thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        v.thumb.setImageTintList(null);
+        images.full(v.thumb, nextId, "p:", getResources().getDisplayMetrics().widthPixels);
     }
 
     /** 预览卡上那行：已暂停 / 下次 HH:mm / 过点等补切。 */
@@ -1520,6 +1643,13 @@ public class MainActivity extends AppCompatActivity {
             final String lock = SwitchLog.latestTimeLabel(app, false);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                // 免费态只有一面，不报「桌面 / 锁屏」两个标签
+                if (!ProGate.isPro(this)) {
+                    state.setText(home == null
+                            ? getString(R.string.log_view_empty_row)
+                            : getString(R.string.log_view_latest_free, home));
                     return;
                 }
                 state.setText(home == null && lock == null
@@ -4252,6 +4382,13 @@ public class MainActivity extends AppCompatActivity {
         if (tv == null) {
             return;
         }
+        // 免费态只有一面，不拼「桌面：/ 锁屏：」两个前缀
+        if (!ProGate.isPro(this)) {
+            tv.setText(LibraryStore.slotLibId(this, true) == null
+                    ? getString(R.string.timer_status_none)
+                    : scopeTimerLine(true));
+            return;
+        }
         StringBuilder sb = new StringBuilder();
         for (boolean forHome : new boolean[]{true, false}) {
             if (LibraryStore.slotLibId(this, forHome) == null) {
@@ -4524,6 +4661,10 @@ public class MainActivity extends AppCompatActivity {
 
     void setupSwitchLogPage() {
         log.setupSwitchLogPage();
+    }
+
+    void setupRankingPage() {
+        ranking.setupRankingPage();
     }
 
     void showSwitchLog() {

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <rect width="1080" height="1920" fill="#FF7A45"/>
+  <text x="96" y="150" fill="#FFFFFF" fill-opacity="0.75" font-size="32" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">WALLPAPER · 桌面 / 锁屏</text>
+
+  <text x="540" y="860" fill="#FFFFFF" font-size="260" font-weight="700" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">分刻</text>
+  <text x="540" y="960" fill="#FFFFFF" font-size="56" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">每一刻，换一面</text>
+
+  <rect x="240" y="1160" width="600" height="112" rx="56" fill="#0E0F12"/>
+  <text x="540" y="1232" fill="#FFFFFF" font-size="34" font-weight="600" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">华为应用市场搜索「分刻」</text>
+
+  <text x="540" y="1700" fill="#FFFFFF" fill-opacity="0.8" font-size="30" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">桌面 · 锁屏 · 自动切换 · 实况照片</text>
+</svg>

@@ -153,6 +153,11 @@ public class WallpaperStore {
         /** 收藏：随机切换时被抽中的机会是普通图的 {@link Switcher#FAVORITE_WEIGHT} 倍（v3.188）。 */
         public boolean favorite;
         /**
+         * 用户手动标的「排除排行」（v3.197）：排行榜里不计名次、不进汇总，灰显沉底。
+         * 典型场景：钉图/固定上屏的那张频次天然畸高，把它摘出去别的榜才有看头。按图生效，桌面锁屏都不计。
+         */
+        public boolean rankExclude;
+        /**
          * 入库时刻（墙钟毫秒，v3.188 起导入时写）。0 = 不知道：之前导入的老壁纸没记过，
          * 详细信息里显示「—」，不拿文件修改时间去凑（备份还原、重编都会改它）。
          */
@@ -301,6 +306,7 @@ public class WallpaperStore {
                 // 亮度分档与夜间禁用：老文件读不到就取默认（-1 待补算 / 未禁用）
                 item.bright = obj.optInt("bright", -1);
                 item.nightOff = obj.optBoolean("night_off", false);
+                item.rankExclude = obj.optBoolean("rank_off", false);
                 item.favorite = obj.optBoolean("fav", false);
                 item.importedAt = obj.optLong("imported_at", 0L);
                 item.credit = optNonEmpty(obj, "credit");
@@ -1758,6 +1764,9 @@ public class WallpaperStore {
             }
             if (item.favorite) {
                 obj.put("fav", true);
+            }
+            if (item.rankExclude) {
+                obj.put("rank_off", true);
             }
             if (item.importedAt > 0L) {
                 obj.put("imported_at", item.importedAt);

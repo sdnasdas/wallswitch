@@ -367,7 +367,8 @@ final class WallpaperActions {
                 if (error != null) {
                     Toast.makeText(a, PinnedWallpaper.errorText(a, error), Toast.LENGTH_LONG).show();
                 }
-                refreshPinnedCard();
+                // 钉/退都会改两面槽位，预览卡、定时状态要当场跟上，别等切 tab 或重进才刷
+                a.refreshNowPage();
             });
         }, "pinned-card");
         try {

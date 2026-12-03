@@ -17,8 +17,9 @@
 
 1. **未经用户确认绝不 `git push`**（push 会触发 CI 打包）。
    所有改动先以 diff 形式展示给用户，用户确认后再提交。
-2. **每次提交必须递增版本号**：`app/build.gradle` 中
-   `versionCode +1`、`versionName` 次版本 +1（如 1.1 → 1.2）。
+2. **版本号只在 push 前递增**：本地打 release 包验证效果**不升版本号**
+   （同一版本反复重打、覆盖桌面 APK 即可）；确认改动要 push 触发 CI 打包时，
+   才递增 `app/build.gradle` 中 `versionCode +1`、`versionName` 次版本 +1（如 1.1 → 1.2）。
 3. **用户提问时先回答问题**，不要急着改代码；涉及改动时先给方案、等确认再实现。
 4. **改完代码后运行本地类型检查**：在仓库根目录执行 `.\check\check.cmd`，
    期望输出 `== Java type check PASSED ==` 后才算完成。

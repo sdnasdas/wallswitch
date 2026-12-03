@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>核心页面示意</title>
+<style>
+  :root{--bg:#F2F2F2;--card:#FFFFFF;--text:#111;--muted:#6B6B6B;--line:#E4E4E4;}
+  *{box-sizing:border-box;}
+  body{margin:0;padding:32px;background:#E9E9E9;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--text);}
+  h1{font-size:18px;margin:0 0 6px;}
+  p.note{color:#5A5A5A;font-size:13px;margin:0 0 28px;}
+  .deck{display:flex;gap:32px;flex-wrap:wrap;align-items:flex-start;}
+  .shot{width:360px;}
+  .phone{width:360px;height:760px;border-radius:32px;overflow:hidden;background:var(--bg);box-shadow:0 10px 36px rgba(0,0,0,.14);display:flex;flex-direction:column;position:relative;}
+  .status{height:28px;display:flex;justify-content:space-between;align-items:center;padding:0 18px;font-size:12px;font-weight:600;}
+  .toolbar{height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:22px;font-weight:600;}
+  .toolbar small{font-size:13px;font-weight:400;color:var(--muted);}
+  .body{flex:1;overflow:hidden;padding:4px 16px 12px;}
+  .nav{height:64px;border-top:1px solid var(--line);background:#F7F7F7;display:flex;}
+  .nav div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;color:#909090;}
+  .nav div.on{color:#111;font-weight:600;}
+  .nav svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;}
+  .cap{margin-top:12px;font-size:13px;color:#4A4A4A;line-height:20px;}
+  .cap b{display:block;font-size:14px;color:#111;}
+
+  /* 壁纸占位 */
+  .w1{background:linear-gradient(165deg,#22303d,#5f7f96 45%,#d8c3a1);}
+  .w2{background:linear-gradient(200deg,#3a2a3e,#7d5370 55%,#e3c4b0);}
+  .w3{background:linear-gradient(150deg,#1f2a24,#4a6b52 50%,#c8d3b6);}
+  .w4{background:linear-gradient(190deg,#2a2230,#6b4a62 45%,#e9b9a4);}
+  .w5{background:linear-gradient(160deg,#152833,#3f6d7d 55%,#a9d3d0);}
+  .w6{background:linear-gradient(200deg,#2b2a1f,#6f6a3f 50%,#ddd0a0);}
+
+  /* 此刻 */
+  .scopes{display:flex;gap:12px;height:330px;}
+  .scope{flex:1;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;}
+  .scope-label{padding:10px 12px 6px;font-size:13px;font-weight:600;}
+  .scope-img{flex:1;margin:0 10px;border-radius:10px;}
+  .scope-ctrl{display:flex;justify-content:space-between;align-items:center;padding:8px 14px 10px;color:#4A4A4A;font-size:16px;}
+  .scope-ctrl span{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#F2F2F2;font-size:14px;}
+  .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 14px;display:flex;align-items:center;gap:12px;margin-top:12px;}
+  .card .ico{width:30px;height:30px;border-radius:9px;background:#F0F0F0;display:flex;align-items:center;justify-content:center;font-size:15px;}
+  .card b{display:block;font-size:14px;font-weight:600;}
+  .card small{display:block;font-size:12px;color:var(--muted);margin-top:2px;}
+  .card .grow{flex:1;}
+  .chev{color:#B0B0B0;font-size:18px;}
+  .switch{width:44px;height:26px;border-radius:999px;background:#D9D9D9;position:relative;flex:none;}
+  .switch::after{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:#fff;top:3px;left:3px;box-shadow:0 1px 3px rgba(0,0,0,.2);}
+  .section-title{font-size:12px;color:var(--muted);margin:16px 4px 8px;}
+  .log{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:10px;font-size:13px;}
+  .log .dot{width:8px;height:8px;border-radius:50%;background:#3FBF7F;flex:none;}
+  .log time{margin-left:auto;color:#9A9A9A;font-size:12px;}
+
+  /* 图库 */
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  .lib{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;}
+  .collage{height:118px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;}
+  .collage div{background-size:cover;}
+  .lib-info{padding:10px 12px 12px;}
+  .lib-info b{font-size:13px;font-weight:600;}
+  .lib-info small{display:block;font-size:11px;color:var(--muted);margin-top:2px;}
+  .newlib{border:1px dashed #C9C9C9;border-radius:16px;height:170px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#8A8A8A;font-size:12px;background:transparent;}
+
+  /* 详情 */
+  .viewer{background:#000;color:#fff;}
+  .viewer .navbar{position:absolute;top:0;left:0;right:0;height:72px;display:flex;align-items:center;gap:14px;padding:0 16px;background:linear-gradient(#000000B3,transparent);z-index:2;}
+  .viewer .navbar .t{flex:1;font-size:15px;font-weight:500;}
+  .viewer .navbar .i{font-size:15px;color:#CFCFCF;}
+  .viewer .navbar .count{font-size:12px;color:#BDBDBD;}
+  .detail-img{position:absolute;inset:0;}
+  .detail-bottom{position:absolute;left:0;right:0;bottom:0;padding:40px 16px 22px;background:linear-gradient(transparent,#000000CC);display:flex;gap:12px;z-index:2;}
+  .btn{flex:1;height:46px;border-radius:999px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:500;}
+  .btn.ghost{border:1px solid #66FFFFFF;color:#fff;}
+  .btn.solid{background:#fff;color:#111;}
+
+  /* 排行 */
+  .segment{display:flex;background:#EAEAEA;border-radius:999px;padding:3px;margin:6px 0 14px;}
+  .segment div{flex:1;text-align:center;padding:8px 0;font-size:13px;border-radius:999px;color:#555;}
+  .segment .on{background:#fff;color:#111;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.08);}
+  .podium{display:flex;align-items:flex-end;justify-content:center;gap:10px;height:150px;margin-bottom:18px;}
+  .pod{width:88px;border-radius:14px 14px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:8px;color:#fff;font-size:12px;}
+  .pod .num{font-size:20px;font-weight:700;}
+  .p1{height:120px;background:linear-gradient(180deg,#8A8F98,#5A5F68);}
+  .p2{height:88px;background:linear-gradient(180deg,#A5A9B1,#767B84);}
+  .p3{height:66px;background:linear-gradient(180deg,#BCB5A8,#8E877B);}
+  .rankrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #EFEFEF;font-size:13px;}
+  .rankrow .rk{width:18px;color:#9A9A9A;font-size:12px;}
+  .rankrow .thumb{width:36px;height:48px;border-radius:8px;}
+  .rankrow .nm{flex:1;}
+  .rankrow .nm small{display:block;font-size:11px;color:var(--muted);margin-top:2px;}
+  .rankrow .cnt{font-size:13px;font-weight:600;}
+
+  /* 设置二级页 */
+  .pref{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:14px;}
+  .pref .row{display:flex;align-items:center;gap:12px;padding:14px 14px;border-bottom:1px solid #F1F1F1;font-size:14px;}
+  .pref .row:last-child{border-bottom:0;}
+  .pref .row .grow{flex:1;}
+  .pref .row small{display:block;font-size:12px;color:var(--muted);margin-top:2px;}
+  .pref .val{color:#8A8A8A;font-size:13px;}
+  .pref-title{font-size:12px;color:var(--muted);margin:4px 4px 8px;}
+  .seg2{display:flex;background:#EFEFEF;border-radius:10px;padding:3px;margin:4px 0 0;}
+  .seg2 div{flex:1;text-align:center;padding:7px 0;font-size:12px;border-radius:8px;color:#666;}
+  .seg2 .on{background:#fff;color:#111;font-weight:600;}
+  .hint{font-size:12px;color:#8A8A8A;line-height:18px;margin:0 4px 14px;}
+</style>
+</head>
+<body>
+  <h1>核心页面示意</h1>
+  <p class="note">按布局代码还原的示意图，照片位置用渐变色占位。尺寸为 360×760，实际真机以 1080 宽为准。</p>
+
+  <div class="deck">
+
+    <!-- 此刻 -->
+    <div class="shot">
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>▮▮▮ ⌁ 100%</span></div>
+        <div class="toolbar">此刻</div>
+        <div class="body">
+          <div class="scopes">
+            <div class="scope">
+              <div class="scope-label">桌面</div>
+              <div class="scope-img w1"></div>
+              <div class="scope-ctrl"><span>‹</span><span>⏸</span><span>›</span></div>
+            </div>
+            <div class="scope">
+              <div class="scope-label">锁屏</div>
+              <div class="scope-img w2"></div>
+              <div class="scope-ctrl"><span>‹</span><span>⏸</span><span>›</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="ico">⚡</div>
+            <div class="grow"><b>快捷设置</b><small>任选一张，应用到桌面或锁屏</small></div>
+            <div class="chev">›</div>
+          </div>
+          <div class="card">
+            <div class="ico">📌</div>
+            <div class="grow"><b>一键设置壁纸</b><small>未设置 · 点按选一张</small></div>
+            <div class="switch"></div>
+          </div>
+          <div class="section-title">最近切换</div>
+          <div class="log"><span class="dot"></span><span>桌面 · 换成「海边」</span><time>刚刚</time></div>
+        </div>
+        <div class="nav">
+          <div class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>此刻</div>
+          <div><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15l5-5 4 4 3-3 6 6"/></svg>图库</div>
+          <div><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>排行</div>
+          <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>设置</div>
+        </div>
+      </div>
+      <div class="cap"><b>此刻</b>桌面/锁屏两张卡分开显示，各带上一张、暂停、下一张。</div>
+    </div>
+
+    <!-- 图库 -->
+    <div class="shot">
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>▮▮▮ ⌁ 100%</span></div>
+        <div class="toolbar">图库 <small>＋ 新建库</small></div>
+        <div class="body">
+          <div class="grid">
+            <div class="lib">
+              <div class="collage"><div class="w1"></div><div class="w3"></div><div class="w5"></div><div class="w2"></div></div>
+              <div class="lib-info"><b>风景</b><small>24 张 · 桌面</small></div>
+            </div>
+            <div class="lib">
+              <div class="collage"><div class="w4"></div><div class="w2"></div><div class="w6"></div><div class="w1"></div></div>
+              <div class="lib-info"><b>人像</b><small>18 张 · 锁屏</small></div>
+            </div>
+            <div class="lib">
+              <div class="collage"><div class="w5"></div><div class="w6"></div><div class="w1"></div><div class="w3"></div></div>
+              <div class="lib-info"><b>实况</b><small>6 张 · 含实况</small></div>
+            </div>
+            <div class="newlib">＋<span>新建库</span></div>
+          </div>
+        </div>
+        <div class="nav">
+          <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>此刻</div>
+          <div class="on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15l5-5 4 4 3-3 6 6"/></svg>图库</div>
+          <div><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>排行</div>
+          <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>设置</div>
+        </div>
+      </div>
+      <div class="cap"><b>图库</b>库卡片网格，每张显示封面拼贴、数量和用途。</div>
+    </div>
+
+    <!-- 详情 -->
+    <div class="shot">
+      <div class="phone viewer">
+        <div class="detail-img w1"></div>
+        <div class="navbar">
+          <span class="i">✕</span>
+          <span class="t">海边 · 黄昏</span>
+          <span class="count">3 / 24</span>
+          <span class="i">⋯</span>
+        </div>
+        <div class="detail-bottom">
+          <div class="btn ghost">✂ 调整取景</div>
+          <div class="btn solid">⌂ 设为桌面</div>
+        </div>
+      </div>
+      <div class="cap"><b>单张详情</b>黑底全屏看成品图，左右滑翻页；底部只留调整取景与设置。</div>
+    </div>
+
+    <!-- 排行 -->
+    <div class="shot">
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>▮▮▮ ⌁ 100%</span></div>
+        <div class="toolbar">排行</div>
+        <div class="body">
+          <div class="segment"><div class="on">桌面</div><div>锁屏</div></div>
+          <div class="podium">
+            <div class="pod p2"><span class="num">2</span></div>
+            <div class="pod p1"><span class="num">1</span></div>
+            <div class="pod p3"><span class="num">3</span></div>
+          </div>
+          <div class="rankrow"><span class="rk">1</span><div class="thumb w1"></div><div class="nm">海边 · 黄昏<small>风景</small></div><span class="cnt">42 次</span></div>
+          <div class="rankrow"><span class="rk">2</span><div class="thumb w2"></div><div class="nm">晚霞<small>人像</small></div><span class="cnt">31 次</span></div>
+          <div class="rankrow"><span class="rk">3</span><div class="thumb w3"></div><div class="nm">森林<small>风景</small></div><span class="cnt">27 次</span></div>
+          <div class="rankrow"><span class="rk">4</span><div class="thumb w5"></div><div class="nm">海浪<small>实况</small></div><span class="cnt">19 次</span></div>
+        </div>
+        <div class="nav">
+          <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>此刻</div>
+          <div><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15l5-5 4 4 3-3 6 6"/></svg>图库</div>
+          <div class="on"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>排行</div>
+          <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>设置</div>
+        </div>
+      </div>
+      <div class="cap"><b>排行</b>桌面/锁屏分开统计，领奖台加列表，数据来自每次上屏记录。</div>
+    </div>
+
+    <!-- 切换规则 -->
+    <div class="shot">
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>▮▮▮ ⌁ 100%</span></div>
+        <div class="toolbar">桌面 · 切换规则</div>
+        <div class="body">
+          <div class="pref-title">触发方式</div>
+          <div class="seg2"><div class="on">定时</div><div>灭屏</div><div>回桌面</div></div>
+          <div style="height:14px"></div>
+          <div class="pref">
+            <div class="row"><div class="grow">切换间隔<small>到点自动换下一张</small></div><span class="val">30 分钟</span><span class="chev">›</span></div>
+            <div class="row"><div class="grow">最小间隔<small>防止切换过于频繁</small></div><span class="val">每次</span><span class="chev">›</span></div>
+            <div class="row"><div class="grow">只在充电时切换</div><div class="switch"></div></div>
+          </div>
+          <div class="pref-title">过滤</div>
+          <div class="pref">
+            <div class="row"><div class="grow">夜间只换暗色图<small>按缩略图亮度自动分档</small></div><div class="switch"></div></div>
+            <div class="row"><div class="grow">夜间时段</div><span class="val">22:00 – 07:00</span><span class="chev">›</span></div>
+          </div>
+          <p class="hint">桌面和锁屏各自独立配置，互不影响。</p>
+        </div>
+        <div class="nav">
+          <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>此刻</div>
+          <div><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15l5-5 4 4 3-3 6 6"/></svg>图库</div>
+          <div><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>排行</div>
+          <div class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>设置</div>
+        </div>
+      </div>
+      <div class="cap"><b>切换规则</b>每一面单独配置触发方式与间隔，这是最有说服力的付费点。</div>
+    </div>
+
+  </div>
+</body>
+</html>

@@ -440,6 +440,7 @@
     <string name="log_clear_done">日志已清空</string>
     <string name="log_view_empty_row">还没有记录（自动切换、手动切换、换库都会记）</string>
     <string name="log_view_latest">最近：桌面 %1$s · 锁屏 %2$s</string>
+    <string name="log_view_latest_free">最近：%1$s</string>
     <string name="log_view_none">无</string>
     <string name="log_view_empty">还没有日志记录。\n\n自动切换成功、手动切换、换库都会记一条；「开启接管」关着时定时任务会跳过，那种周期不记。</string>
     <string name="log_view_copy">复制</string>
@@ -604,6 +605,24 @@
     <!-- v3.134 改版：底部三栏 此刻 / 图库 / 设置 -->
     <string name="tab_now">此刻</string>
     <string name="tab_gallery">图库</string>
+    <!-- v3.197：底部四栏 此刻 / 图库 / 排行 / 设置 -->
+    <string name="tab_ranking">排行</string>
+    <!-- 排行榜页（v3.197）：按桌面/锁屏两面分别统计每张壁纸的上屏次数，数据是 WallpaperStats（v3.188 起记录） -->
+    <string name="rank_page_title">排行榜</string>
+    <string name="rank_summary">%1$d 张上过屏 · 合计 %2$d 次</string>
+    <string name="rank_empty">还没有上屏记录\n（v3.188 起开始统计）</string>
+    <string name="rank_count">%1$d 次</string>
+    <!-- 领奖台三柱与紧凑榜（v3.197 定稿：B 方案 + 长按排除 + 灰显沉底） -->
+    <string name="rank_podium">第 %1$d 名</string>
+    <string name="rank_rel_today">今天</string>
+    <string name="rank_rel_yesterday">昨天</string>
+    <string name="rank_rel_days">%1$d 天前</string>
+    <string name="rank_rel_weeks">%1$d 周前</string>
+    <string name="rank_excluded_tag">已排除</string>
+    <string name="rank_restore_hint">长按可恢复</string>
+    <string name="rank_exclude">排除这张（不计入排行）</string>
+    <string name="rank_restore">恢复计入排行</string>
+    <string name="rank_locate">定位进库</string>
     <string name="done">完成</string>
     <string name="add_short">添加</string>
     <string name="select_all">全选</string>
@@ -612,6 +631,12 @@
     <!-- 此刻页 -->
     <string name="now_scope_home">桌面</string>
     <string name="now_scope_lock">锁屏</string>
+    <!-- 免费态两面不再叫「桌面 / 锁屏」：左卡当前这张、右卡下一张 -->
+    <string name="free_scope_current">当前</string>
+    <string name="free_scope_next">下一张</string>
+    <string name="free_next_hint">点这张直接换</string>
+    <string name="free_next_soon">下次就换这张</string>
+    <string name="free_next_unknown">下次随机一张</string>
     <string name="now_unset_lib">未设置壁纸库</string>
     <string name="now_unset_desc">点上方选一个库</string>
     <string name="now_next_at">下次 %1$s</string>
@@ -740,6 +765,9 @@
     <string name="pref_takeover_sum">桌面 %1$s · 锁屏 %2$s</string>
     <string name="pref_app_details_title">自启动（系统设置）</string>
     <string name="pref_version_title">当前版本</string>
+    <!-- 开发期才有：验证免费态 / PRO 态两套界面，IAP 接好后删掉 -->
+    <string name="dev_pro_title">开发：解锁 PRO</string>
+    <string name="dev_pro_summary">关掉即免费态（此刻页只显示当前 / 下一张）</string>
     <string name="export_dir_change">更换目录</string>
     <string name="export_dir_cancel">取消导出目录</string>
     <string name="update_downloading_tap">下载中 %1$d%% · 点按取消</string>

@@ -3,6 +3,10 @@ package io.github.sdnasdas.wallswitch;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
 /**
  * 每张壁纸的上屏统计（v3.188，详细信息面板用）：桌面、锁屏各自的上屏次数与最近一次上屏时刻。
  *
@@ -70,8 +74,42 @@ public final class WallpaperStats {
         editor.apply();
     }
 
+    /** 排行榜快照行：壁纸 id、上屏次数、最近上屏时刻（v3.197）。 */
+    public record Entry(String id, int count, long lastShown) { }
+
+    /**
+     * 某一面按上屏次数排好的全表快照（排行榜用）：只收录次数 &gt; 0 的条目，
+     * 同次数时最近上屏的在前。被删的图 {@link #forget} 已清键，不会上榜。
+     */
+    public static List<Entry> topShown(Context ctx, boolean forHome) {
+        String prefix = countPrefix(forHome);
+        SharedPreferences prefs = prefs(ctx);
+        List<Entry> out = new ArrayList<>();
+        for (Map.Entry<String, ?> e : prefs.getAll().entrySet()) {
+            String key = e.getKey();
+            if (!key.startsWith(prefix)) {
+                continue;
+            }
+            Object value = e.getValue();
+            int count = value instanceof Integer ? (Integer) value : 0;
+            if (count <= 0) {
+                continue;
+            }
+            String id = key.substring(prefix.length());
+            out.add(new Entry(id, count, prefs.getLong(timeKey(id, forHome), 0L)));
+        }
+        out.sort((a, b) -> a.count() != b.count()
+                ? Integer.compare(b.count(), a.count())
+                : Long.compare(b.lastShown(), a.lastShown()));
+        return out;
+    }
+
+    static String countPrefix(boolean forHome) {
+        return "st_" + (forHome ? "h" : "l") + "_n_";
+    }
+
     static String countKey(String wallpaperId, boolean forHome) {
-        return "st_" + (forHome ? "h" : "l") + "_n_" + wallpaperId;
+        return countPrefix(forHome) + wallpaperId;
     }
 
     static String timeKey(String wallpaperId, boolean forHome) {

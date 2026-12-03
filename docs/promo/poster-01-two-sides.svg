@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="warm" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3B2A22"/><stop offset="0.55" stop-color="#B96A3F"/><stop offset="1" stop-color="#F2C48B"/>
+    </linearGradient>
+    <linearGradient id="cool" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16202B"/><stop offset="0.55" stop-color="#3E6B7E"/><stop offset="1" stop-color="#A8CFD3"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="1920" fill="#0E0F12"/>
+  <text x="96" y="150" fill="#8C9199" font-size="34" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">同一部手机 · 两种风景</text>
+  <text x="96" y="300" fill="#F5F3EE" font-size="116" font-weight="700" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">桌面一张</text>
+  <text x="96" y="432" fill="#FF7A45" font-size="116" font-weight="700" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">锁屏另一张</text>
+
+  <rect x="96" y="520" width="420" height="900" rx="52" fill="url(#warm)"/>
+  <rect x="564" y="520" width="420" height="900" rx="52" fill="url(#cool)"/>
+  <text x="140" y="590" fill="#FFFFFF" fill-opacity="0.78" font-size="30" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">桌面</text>
+  <text x="608" y="590" fill="#FFFFFF" fill-opacity="0.78" font-size="30" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">锁屏</text>
+
+  <line x1="96" y1="1580" x2="984" y2="1580" stroke="#2A2C31" stroke-width="2"/>
+  <text x="96" y="1680" fill="#F5F3EE" font-size="52" font-weight="700" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">分刻</text>
+  <text x="96" y="1738" fill="#8C9199" font-size="30" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">华为应用市场搜索</text>
+</svg>

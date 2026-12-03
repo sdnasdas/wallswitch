@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#241B33"/><stop offset="0.5" stop-color="#6B4468"/><stop offset="1" stop-color="#E8A87C"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="1920" fill="#F3F1EC"/>
+  <text x="96" y="290" fill="#111111" font-size="118" font-weight="700" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">灭屏，</text>
+  <text x="96" y="430" fill="#FF7A45" font-size="118" font-weight="700" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">就换好了</text>
+
+  <rect x="300" y="560" width="480" height="900" rx="64" fill="#14161A"/>
+  <rect x="324" y="584" width="432" height="852" rx="48" fill="url(#screen)"/>
+  <rect x="324" y="584" width="432" height="4" fill="#FFFFFF" fill-opacity="0.5"/>
+  <text x="540" y="700" fill="#FFFFFF" fill-opacity="0.9" font-size="76" font-weight="600" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">9:41</text>
+  <text x="540" y="760" fill="#FFFFFF" fill-opacity="0.65" font-size="28" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">灭屏的一瞬间，已经换好</text>
+
+  <text x="96" y="1560" fill="#5A5A5A" font-size="34" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">不用解锁，不用动手</text>
+  <line x1="96" y1="1620" x2="984" y2="1620" stroke="#DCD8CF" stroke-width="2"/>
+  <text x="96" y="1720" fill="#111111" font-size="52" font-weight="700" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">分刻</text>
+  <text x="984" y="1720" fill="#8A8A8A" font-size="28" text-anchor="end" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif">华为应用市场搜索</text>
+</svg>

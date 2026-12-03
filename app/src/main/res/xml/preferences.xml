@@ -273,6 +273,16 @@
                     app:persistent="false"
                     app:selectable="false"
                     app:title="@string/pref_version_title" />
+
+                <!-- 开发期验证开关：关掉即免费态。IAP 接好后连同 ProGate 一起删 -->
+                <SwitchPreferenceCompat
+                    app:iconSpaceReserved="false"
+                    app:icon="@drawable/ic_check_circle"
+                    app:key="dev_pro_enabled"
+                    app:persistent="false"
+                    app:summary="@string/dev_pro_summary"
+                    app:title="@string/dev_pro_title"
+                    app:widgetLayout="@layout/pref_switch_widget" />
             </PreferenceCategory>
         </PreferenceScreen>
     </PreferenceCategory>

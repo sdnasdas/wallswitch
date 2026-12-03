@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>「此刻」页 · 免费态三种排法 / PRO 态保持现状</title>
+<style>
+  :root{
+    --page-bg:#F2F2F2;
+    --card-bg:#FFFFFF;
+    --now-card-bg:#1A1A1A;
+    --ink:#262626;
+    --ink-dim:#6B6B6B;
+    --accent:#4A4A4A;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;padding:26px 20px 60px;background:#E8E8E8;
+    font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    color:#262626;
+  }
+  h1{font-size:17px;margin:0 0 6px;font-weight:600}
+  .sub{font-size:12.5px;color:#6B6B6B;margin:0 0 18px;line-height:1.7;max-width:860px}
+  .toolbar-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:20px}
+  .seg{display:inline-flex;background:#fff;border-radius:10px;padding:3px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .seg button{border:0;background:transparent;padding:7px 13px;border-radius:8px;font-size:13px;color:#6B6B6B;cursor:pointer;font-family:inherit}
+  .seg button.on{background:var(--accent);color:#fff}
+  .hint{font-size:12px;color:#888}
+
+  .phones{display:flex;gap:34px;flex-wrap:wrap;align-items:flex-start;justify-content:center}
+
+  .phone{
+    width:360px;height:780px;background:var(--page-bg);
+    border-radius:36px;overflow:hidden;position:relative;
+    display:flex;flex-direction:column;
+    box-shadow:0 12px 36px rgba(0,0,0,.18),0 0 0 8px #1c1c1c,0 0 0 9px #333;
+  }
+  .phone-label{text-align:center;font-size:13px;color:#555;margin-top:14px;font-weight:600}
+  .phone-label small{display:block;font-weight:400;color:#999;font-size:11px;margin-top:3px}
+
+  .statusbar{height:26px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;font-weight:600}
+  .appbar{height:52px;flex:none;display:flex;align-items:center;padding:0 16px;font-size:20px;font-weight:700}
+  .appbar .spacer{flex:1}
+
+  .content{flex:1;overflow-y:auto;overflow-x:hidden;padding:2px 16px 18px;scrollbar-width:none}
+  .content::-webkit-scrollbar{display:none}
+
+  /* ── 壁纸卡：严格成品图比例 ── */
+  .duo{display:flex;gap:12px;margin-bottom:12px}
+  .duo .wall-card{flex:1;min-width:0}
+  .wall-card{
+    position:relative;border-radius:16px;overflow:hidden;
+    background:var(--now-card-bg);
+    aspect-ratio:360/780;
+    width:100%;
+  }
+  .wall-img{position:absolute;inset:0}
+  .wall-img::after{
+    content:"";position:absolute;inset:0;
+    background:linear-gradient(to bottom,rgba(0,0,0,.40),transparent 24%,transparent 60%,rgba(0,0,0,.62));
+  }
+  .w-home{background:linear-gradient(165deg,#1B1330 0%,#4A1F4E 32%,#8E3A54 58%,#D9744E 80%,#F2B76B 100%)}
+  .w-lock{background:linear-gradient(180deg,#08131E 0%,#14384F 34%,#2E6B8A 64%,#8FC3D8 100%)}
+  .w-next{background:linear-gradient(165deg,#0E1F18 0%,#1F4A36 40%,#4C8A5E 72%,#A8CC8C 100%)}
+
+  .wall-top{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;padding:0 9px;height:42px;z-index:2}
+  .scope-name{display:flex;align-items:center;gap:4px;color:#fff;font-size:11px;font-weight:600;white-space:nowrap}
+  .wall-top .spacer{flex:1}
+  .icon-btn{width:30px;height:30px;border-radius:50%;background:rgba(0,0,0,.32);display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;cursor:pointer;flex:none}
+
+  .wall-bottom{position:absolute;left:0;right:0;bottom:0;padding:0 7px 9px;color:#fff;z-index:2}
+  .wall-lib{font-size:11px;font-weight:600;display:flex;align-items:center;gap:2px;min-height:18px;white-space:nowrap;overflow:hidden}
+  .wall-lib .chev{opacity:.75;font-size:9px}
+  .wall-rule{font-size:9px;color:rgba(255,255,255,.76);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wall-ctrl{display:flex;align-items:center;margin-top:7px}
+  .wall-ctrl .side{flex:1;text-align:center;font-size:15px;opacity:.9;cursor:pointer;user-select:none}
+  .wall-ctrl .mid{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:11px;cursor:pointer;flex:none}
+  .wall-next{text-align:center;font-size:8.5px;color:rgba(255,255,255,.68);margin-top:5px;white-space:nowrap}
+
+  /* 单张居中（方案 B） */
+  .solo-wrap{display:flex;justify-content:center;margin-bottom:12px}
+  .solo-wrap .wall-card{width:74%}
+
+  /* 方案 C：卡 + 右侧信息栏 */
+  .split{display:flex;gap:12px;margin-bottom:12px}
+  .split .wall-card{flex:0 0 60%}
+  .side-info{
+    flex:1;background:var(--card-bg);border-radius:16px;padding:14px 12px;
+    display:flex;flex-direction:column;gap:10px;
+  }
+  .side-info .k{font-size:10px;color:#9A9A9A}
+  .side-info .v{font-size:13px;font-weight:600;color:var(--ink);margin-top:2px;line-height:1.35}
+  .side-info .divider{height:1px;background:#EEE}
+
+  /* ── 普通行卡 ── */
+  .row-card{background:var(--card-bg);border-radius:16px;padding:13px 16px;display:flex;align-items:center;gap:12px;margin-bottom:10px}
+  .row-card .ico{font-size:16px;opacity:.7}
+  .row-card .txt{flex:1;min-width:0}
+  .row-card .t1{font-size:13px;font-weight:600}
+  .row-card .t2{font-size:11px;color:var(--ink-dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row-card .arrow{color:#BDBDBD;font-size:14px}
+  .row-card .sw{width:38px;height:21px;border-radius:11px;background:#D6D6D6;position:relative;flex:none}
+  .row-card .sw::after{content:"";position:absolute;top:2.5px;left:2.5px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+  .row-card .sw.on{background:var(--accent)}
+  .row-card .sw.on::after{left:19.5px}
+
+  .bottomnav{flex:none;height:58px;background:#fff;border-top:1px solid #E6E6E6;display:flex;align-items:center}
+  .bottomnav .item{flex:1;text-align:center;font-size:10px;color:#8C8C8C}
+  .bottomnav .item .ico{font-size:16px;display:block;margin-bottom:1px;opacity:.6}
+  .bottomnav .item.on{color:#262626;font-weight:600}
+  .bottomnav .item.on .ico{opacity:1}
+
+  .badge{position:absolute;top:8px;right:8px;z-index:9;background:rgba(0,0,0,.6);color:#fff;font-size:10px;padding:3px 7px;border-radius:6px;font-variant-numeric:tabular-nums;pointer-events:none}
+  .tip{max-width:900px;margin:24px auto 0;background:#fff;border-radius:12px;padding:14px 18px;font-size:12.5px;color:#555;line-height:1.85;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tip b{color:#262626}
+  [hidden]{display:none !important}
+</style>
+</head>
+<body>
+
+<h1>「此刻」页 · 免费态怎么摆 / PRO 保持现状</h1>
+<p class="sub">PRO 这台与现在完全一致（桌面 / 锁屏两张等比例小卡）。左边免费态给三种排法，点上面的按钮切换。<br>1px = 1dp，机身 360×780dp。</p>
+
+<div class="toolbar-row">
+  <div class="seg" id="freeSeg">
+    <button class="on" data-v="a">A 当前 / 下一张</button>
+    <button data-v="b">B 单张居中</button>
+    <button data-v="c">C 图 + 信息栏</button>
+  </div>
+  <span class="hint" id="sizeHint"></span>
+</div>
+
+<div class="phones">
+
+  <!-- ══════════ 免费态 ══════════ -->
+  <div>
+    <div class="phone" id="phoneFree">
+      <div class="badge" id="badgeFree"></div>
+      <div class="statusbar"><span>10:24</span><span>5G ▮▮▮</span></div>
+      <div class="appbar">此刻<span class="spacer"></span></div>
+
+      <div class="content">
+        <!-- 方案 A：当前 / 下一张，几何与 PRO 双卡完全一致 -->
+        <div id="freeA">
+          <div class="duo">
+            <div class="wall-card">
+              <div class="wall-img w-home"></div>
+              <div class="wall-top"><div class="scope-name">当前</div><div class="spacer"></div></div>
+              <div class="wall-bottom">
+                <div class="wall-lib">风景<span class="chev">›</span></div>
+                <div class="wall-rule">每 3 小时</div>
+                <div class="wall-ctrl"><div class="side">‹</div><div class="mid">⏸</div><div class="side">›</div></div>
+                <div class="wall-next">2 小时 41 分后</div>
+              </div>
+            </div>
+            <div class="wall-card">
+              <div class="wall-img w-next"></div>
+              <div class="wall-top"><div class="scope-name">下一张</div><div class="spacer"></div></div>
+              <div class="wall-bottom">
+                <div class="wall-lib">山谷晨雾</div>
+                <div class="wall-rule">点这张直接换</div>
+                <div class="wall-ctrl" style="justify-content:center"><div class="side" style="flex:none;font-size:10px;opacity:.85">换到这张 →</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 方案 B：单张居中 -->
+        <div id="freeB" hidden>
+          <div class="solo-wrap">
+            <div class="wall-card">
+              <div class="wall-img w-home"></div>
+              <div class="wall-top"><div class="spacer"></div><div class="icon-btn">⚙</div></div>
+              <div class="wall-bottom">
+                <div class="wall-lib">风景<span class="chev">›</span></div>
+                <div class="wall-rule">每 3 小时换一张 · 顺序播放</div>
+                <div class="wall-ctrl"><div class="side">‹</div><div class="mid">⏸</div><div class="side">›</div></div>
+                <div class="wall-next">2 小时 41 分后换下一张</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 方案 C：图 + 右侧信息栏 -->
+        <div id="freeC" hidden>
+          <div class="split">
+            <div class="wall-card">
+              <div class="wall-img w-home"></div>
+              <div class="wall-top"><div class="scope-name">当前</div><div class="spacer"></div></div>
+              <div class="wall-bottom">
+                <div class="wall-ctrl"><div class="side">‹</div><div class="mid">⏸</div><div class="side">›</div></div>
+              </div>
+            </div>
+            <div class="side-info">
+              <div><div class="k">当前壁纸</div><div class="v">山谷晨雾</div></div>
+              <div class="divider"></div>
+              <div><div class="k">来自</div><div class="v">风景</div></div>
+              <div class="divider"></div>
+              <div><div class="k">规则</div><div class="v" style="font-size:12px;font-weight:500">每 3 小时 · 顺序</div></div>
+              <div class="divider"></div>
+              <div><div class="k">下一张</div><div class="v" style="font-size:12px;font-weight:500">2 小时 41 分后</div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row-card">
+          <div class="ico">⚡</div>
+          <div class="txt"><div class="t1">快捷设置</div><div class="t2">任选一张，立刻换上</div></div>
+          <div class="arrow">›</div>
+        </div>
+        <div class="row-card">
+          <div class="ico">📌</div>
+          <div class="txt"><div class="t1">固定这张</div><div class="t2">暂不自动切换</div></div>
+          <div class="sw"></div>
+        </div>
+        <div class="row-card">
+          <div class="ico">🕘</div>
+          <div class="txt"><div class="t1">最近切换</div><div class="t2">10:24 换成「山谷晨雾」 · 下次 13:05</div></div>
+          <div class="arrow">›</div>
+        </div>
+      </div>
+
+      <div class="bottomnav">
+        <div class="item on"><span class="ico">◉</span>此刻</div>
+        <div class="item"><span class="ico">▦</span>图库</div>
+        <div class="item"><span class="ico">▤</span>排行</div>
+        <div class="item"><span class="ico">⚙</span>设置</div>
+      </div>
+    </div>
+    <div class="phone-label">免费态<small>只有一张壁纸，不出现「桌面 / 锁屏」</small></div>
+  </div>
+
+  <!-- ══════════ PRO 态（保持现状） ══════════ -->
+  <div>
+    <div class="phone" id="phonePro">
+      <div class="badge" id="badgePro"></div>
+      <div class="statusbar"><span>10:24</span><span>5G ▮▮▮</span></div>
+      <div class="appbar">此刻<span class="spacer"></span></div>
+
+      <div class="content">
+        <div class="duo">
+          <div class="wall-card">
+            <div class="wall-img w-home"></div>
+            <div class="wall-top"><div class="scope-name">🏠 桌面</div><div class="spacer"></div></div>
+            <div class="wall-bottom">
+              <div class="wall-lib">风景<span class="chev">›</span></div>
+              <div class="wall-rule">每 3 小时</div>
+              <div class="wall-ctrl"><div class="side">‹</div><div class="mid">⏸</div><div class="side">›</div></div>
+              <div class="wall-next">2 小时 41 分后</div>
+            </div>
+          </div>
+          <div class="wall-card">
+            <div class="wall-img w-lock"></div>
+            <div class="wall-top"><div class="scope-name">🔒 锁屏</div><div class="spacer"></div></div>
+            <div class="wall-bottom">
+              <div class="wall-lib">夜色<span class="chev">›</span></div>
+              <div class="wall-rule">灭屏即换</div>
+              <div class="wall-ctrl"><div class="side">‹</div><div class="mid">⏸</div><div class="side">›</div></div>
+              <div class="wall-next">下次灭屏时</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row-card">
+          <div class="ico">⚡</div>
+          <div class="txt"><div class="t1">快捷设置</div><div class="t2">任选一张，应用到桌面或锁屏</div></div>
+          <div class="arrow">›</div>
+        </div>
+        <div class="row-card">
+          <div class="ico">📌</div>
+          <div class="txt"><div class="t1">固定这张</div><div class="t2">暂不自动切换</div></div>
+          <div class="sw"></div>
+        </div>
+        <div class="row-card">
+          <div class="ico">🕘</div>
+          <div class="txt"><div class="t1">最近切换</div><div class="t2">10:24 桌面换成「山谷晨雾」 · 下次 13:05</div></div>
+          <div class="arrow">›</div>
+        </div>
+      </div>
+
+      <div class="bottomnav">
+        <div class="item on"><span class="ico">◉</span>此刻</div>
+        <div class="item"><span class="ico">▦</span>图库</div>
+        <div class="item"><span class="ico">▤</span>排行</div>
+        <div class="item"><span class="ico">⚙</span>设置</div>
+      </div>
+    </div>
+    <div class="phone-label">PRO 态<small>与现在完全一致，两面各管各的</small></div>
+  </div>
+
+</div>
+
+<div class="tip">
+  <b>A（当前 / 下一张）</b>：几何零改动，和 PRO 的双卡一模一样；免费用户关心的是「现在哪张、下一张哪张」，跟自动切换这个核心卖点直接对上，天然不涉及「桌面/锁屏」。<br>
+  <b>B（单张居中）</b>：卡片 74% 宽，两侧各留 42dp。最干净，但你嫌过空。<br>
+  <b>C（图 + 信息栏）</b>：图缩到 60% 宽，右侧白卡放库名/规则/下次时间，空白被填满，代价是多一套卡片结构。
+</div>
+
+<script>
+(function(){
+  function measure(){
+    const badge = document.getElementById('badgeFree');
+    const v = document.querySelector('#freeSeg button.on').dataset.v;
+    let txt = '';
+    if(v === 'a') txt = '双卡 各 158 × 342 dp';
+    if(v === 'b') txt = '单卡 243 × 526 dp';
+    if(v === 'c') txt = '图 197 × 427 dp + 信息栏';
+    badge.textContent = txt;
+    document.getElementById('sizeHint').textContent = txt;
+  }
+  document.getElementById('badgePro').textContent = '双卡 各 158 × 342 dp';
+
+  document.getElementById('freeSeg').addEventListener('click', function(e){
+    const btn = e.target.closest('button');
+    if(!btn) return;
+    this.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+    ['a','b','c'].forEach(v => {
+      document.getElementById('free' + v.toUpperCase()).hidden = (v !== btn.dataset.v);
+    });
+    measure();
+  });
+
+  measure();
+})();
+</script>
+</body>
+</html>
