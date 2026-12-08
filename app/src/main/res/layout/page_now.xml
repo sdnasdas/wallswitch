@@ -1,375 +1,442 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 「此刻」页：桌面 / 锁屏现在各放着什么、马上切一张、快捷设置，以及最近的切换情况。
-     还没配好时最上面是三步引导卡（取代原来那条「未启用」横幅），三步都完成就收起。 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 「此刻」页（整屏壁纸舞台）：整屏等比呈现当前成品图（fitCenter，零裁切零变形），控件全部浮在图上。
+     顶栏只留分面胶囊（免费态两个并排图标不可切 / PRO 态可切换）与切换日志；
+     底部自下而上是「下次切换」一行、规则行（带 ›，点开切换配置）、库名、三颗控制键与「⋯」，
+     由底部渐变遮罩承托。还没配好时整屏是空白底 + 单步引导卡（不显示控制键与「⋯」）。
+     图片纪律：成品图只用 fitCenter，比例对不上就留白，绝不拉伸、绝不裁切。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/page_bg"
-    android:clickable="true"
-    android:orientation="vertical">
+    android:background="@color/now_card_bg"
+    android:clickable="true">
 
-    <com.google.android.material.appbar.MaterialToolbar
-        android:id="@+id/toolbar_now"
+    <!-- 背景层：预模糊底 + 成品图 + 交叉淡入旧层 + 上下遮罩。整层录进 RenderNode，
+         舞台上的玻璃控件从它取实时内容做折射；玻璃控件是它的兄弟、不在录制范围内，不会自我递归。 -->
+    <io.github.sdnasdas.wallswitch.GlassSource
+        android:id="@+id/stage_source"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        app:menu="@menu/menu_now"
-        app:subtitleTextAppearance="?attr/textAppearanceLabelMedium"
-        app:title="@string/tab_now"
-        app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
+        android:layout_height="match_parent">
 
-    <androidx.core.widget.NestedScrollView
-        android:id="@+id/scroll_now"
-        android:scrollbars="none"
+        <!-- 预模糊底：模糊后的当前成品图（与成品图同一套 fitCenter 摆放），垫住留白并给玻璃控件当底 -->
+        <ImageView
+            android:id="@+id/img_stage_blur"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop" />
+
+        <!-- 成品图：fitCenter —— 零裁切、零变形 -->
+        <ImageView
+            android:id="@+id/img_stage"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/thumb_desc"
+            android:scaleType="fitCenter" />
+
+        <!-- 交叉淡入的旧图层：换面 / 换图时上一张先压在这层，等新图到位后淡出（跟桌面换壁纸一个手感） -->
+        <ImageView
+            android:id="@+id/img_stage_prev"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="120dp"
+            android:layout_gravity="top"
+            android:background="@drawable/scrim_top" />
+
+        <View
+            android:id="@+id/stage_scrim_bottom"
+            android:layout_width="match_parent"
+            android:layout_height="360dp"
+            android:layout_gravity="bottom"
+            android:background="@drawable/stage_scrim_bottom" />
+    </io.github.sdnasdas.wallswitch.GlassSource>
+
+    <!-- 顶栏：左上分面胶囊，右上切换日志（40dp 圆形深色底，48dp 热区） -->
+    <LinearLayout
+        android:id="@+id/stage_top"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:overScrollMode="never">
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="6dp">
+
+        <!-- 免费态：桌面 + 锁屏两个并排图标，纯标识、不可切、无文字 -->
+        <io.github.sdnasdas.wallswitch.StageGlassView
+            android:id="@+id/face_free"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="13dp"
+            android:paddingEnd="13dp">
+
+            <ImageView
+                android:layout_width="19dp"
+                android:layout_height="19dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_home"
+                app:tint="@color/image_ink" />
+
+            <ImageView
+                android:layout_width="19dp"
+                android:layout_height="19dp"
+                android:layout_marginStart="7dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_lock"
+                app:tint="@color/image_ink" />
+        </io.github.sdnasdas.wallswitch.StageGlassView>
+
+        <!-- PRO 态：可切换的图标胶囊，选中段白底深色图标 -->
+        <io.github.sdnasdas.wallswitch.StageGlassView
+            android:id="@+id/face_pro"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:orientation="horizontal"
+            android:padding="3dp"
+            android:visibility="gone">
+
+            <FrameLayout
+                android:id="@+id/seg_home"
+                android:layout_width="42dp"
+                android:layout_height="34dp"
+                android:background="@drawable/stage_seg_bg"
+                android:clickable="true"
+                android:contentDescription="@string/now_scope_home"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="19dp"
+                    android:layout_height="19dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_home"
+                    app:tint="@color/stage_seg_icon" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/seg_lock"
+                android:layout_width="42dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="3dp"
+                android:background="@drawable/stage_seg_bg"
+                android:clickable="true"
+                android:contentDescription="@string/now_scope_lock"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="19dp"
+                    android:layout_height="19dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_lock"
+                    app:tint="@color/stage_seg_icon" />
+            </FrameLayout>
+        </io.github.sdnasdas.wallswitch.StageGlassView>
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <FrameLayout
+            android:id="@+id/btn_stage_log"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@null"
+            android:clickable="true"
+            android:contentDescription="@string/log_view_title"
+            android:focusable="true">
+
+            <io.github.sdnasdas.wallswitch.StageGlassView
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="center"
+                android:gravity="center">
+
+                <ImageView
+                    android:layout_width="21dp"
+                    android:layout_height="21dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_history"
+                    app:tint="@color/image_ink" />
+            </io.github.sdnasdas.wallswitch.StageGlassView>
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- 沉浸全屏时才露的那枚编辑键：点进「桌面图标预览」（看这张上桌面后会被图标挡住哪） -->
+    <FrameLayout
+        android:id="@+id/btn_stage_edit"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="6dp"
+        android:background="@null"
+        android:clickable="true"
+        android:contentDescription="@string/stage_edit_preview"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <io.github.sdnasdas.wallswitch.StageGlassView
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="center"
+            android:gravity="center">
+
+            <ImageView
+                android:layout_width="21dp"
+                android:layout_height="21dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_edit"
+                app:tint="@color/image_ink" />
+        </io.github.sdnasdas.wallswitch.StageGlassView>
+    </FrameLayout>
+
+    <!-- 底部浮层：控制键（库名上方）→ 库名 → 规则行 → 下次切换一行；底边距由代码按底栏胶囊让位 -->
+    <LinearLayout
+        android:id="@+id/stage_bottom"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="10dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- 三颗控制键：裸图标成组，中心键图标放大建立主次；每颗 48dp 热区、无底无按压灰块 -->
+            <ImageButton
+                android:id="@+id/btn_stage_prev"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@null"
+                android:contentDescription="@string/notif_action_prev"
+                android:padding="14dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_skip_previous"
+                app:tint="@color/image_ink" />
+
+            <ImageButton
+                android:id="@+id/btn_stage_pause"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="1dp"
+                android:background="@null"
+                android:contentDescription="@string/design_pause_switch"
+                android:padding="9dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_pause"
+                app:tint="@color/image_ink" />
+
+            <ImageButton
+                android:id="@+id/btn_stage_next"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="1dp"
+                android:background="@null"
+                android:contentDescription="@string/notif_action_next"
+                android:padding="14dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_skip_next"
+                app:tint="@color/image_ink" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <!-- 「⋯」：快捷设置 / 一键设置；沿用顶栏图标的 36dp 圆形深色底 -->
+            <FrameLayout
+                android:id="@+id/btn_stage_more"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@null"
+                android:clickable="true"
+                android:contentDescription="@string/stage_more"
+                android:focusable="true">
+
+                <io.github.sdnasdas.wallswitch.StageGlassView
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_gravity="center"
+                    android:gravity="center">
+
+                    <ImageView
+                        android:layout_width="19dp"
+                        android:layout_height="19dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_more_vert"
+                        app:tint="@color/image_ink" />
+                </io.github.sdnasdas.wallswitch.StageGlassView>
+            </FrameLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tv_stage_lib"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/image_ink"
+            android:textSize="24sp" />
+
+        <!-- 规则行：整行就是「切换配置」入口，行尾那枚 › 提示可点 -->
+        <TextView
+            android:id="@+id/tv_stage_rule"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:clickable="true"
+            android:drawableEnd="@drawable/ic_chevron_right"
+            android:drawablePadding="3dp"
+            android:drawableTint="@color/image_ink_dim"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:maxLines="1"
+            android:minHeight="28dp"
+            android:textColor="@color/image_ink_dim"
+            android:textSize="12sp" />
+
+        <!-- 下次切换：绝对时间 + 相对时间（相对部分 60% 白，宽度按最长文案预留） -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:baselineAligned="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_stage_next_abs"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/image_ink_dim"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tv_stage_next_rel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:alpha="0.75"
+                android:textColor="@color/image_ink_dim"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 首次使用引导：单步卡，浮在空白底上（没有库，所以不放控制键与「⋯」） -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/card_guide"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="10dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="?attr/colorSurfaceContainerLowest"
+        app:cardCornerRadius="16dp"
+        app:cardElevation="6dp"
+        app:strokeWidth="0dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingStart="16dp"
-            android:paddingTop="4dp"
+            android:paddingTop="14dp"
             android:paddingEnd="16dp"
-            android:paddingBottom="24dp">
+            android:paddingBottom="14dp">
 
-            <!-- 首次使用三步引导 -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/card_guide"
-                style="@style/Widget.Ws.Card.Outlined"
+            <TextView
+                android:id="@+id/tv_guide_counter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/guide_dot_1"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:background="@drawable/guide_dot" />
+
+                <View
+                    android:id="@+id/guide_dot_2"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/guide_dot" />
+
+                <View
+                    android:id="@+id/guide_dot_3"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/guide_dot" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_guide_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:visibility="gone">
+                android:layout_marginTop="10dp"
+                android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="?attr/colorOnSurface" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/guide_title"
-                        android:textAppearance="?attr/textAppearanceTitleMedium" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="@string/guide_sub"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:gravity="center_vertical"
-                        android:minHeight="48dp"
-                        android:orientation="horizontal">
-
-                        <ImageView
-                            android:id="@+id/guide_icon_1"
-                            android:layout_width="22dp"
-                            android:layout_height="22dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_circle_outline" />
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:layout_weight="1"
-                            android:text="@string/guide_step1"
-                            android:textAppearance="?attr/textAppearanceBodyMedium" />
-
-                        <Button
-                            android:id="@+id/guide_btn_1"
-                            style="?attr/materialButtonOutlinedStyle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/guide_go_add" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:minHeight="48dp"
-                        android:orientation="horizontal">
-
-                        <ImageView
-                            android:id="@+id/guide_icon_2"
-                            android:layout_width="22dp"
-                            android:layout_height="22dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_circle_outline" />
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:layout_weight="1"
-                            android:text="@string/guide_step2"
-                            android:textAppearance="?attr/textAppearanceBodyMedium" />
-
-                        <Button
-                            android:id="@+id/guide_btn_2"
-                            style="?attr/materialButtonOutlinedStyle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/guide_go_pick" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:minHeight="48dp"
-                        android:orientation="horizontal">
-
-                        <ImageView
-                            android:id="@+id/guide_icon_3"
-                            android:layout_width="22dp"
-                            android:layout_height="22dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_circle_outline" />
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:layout_weight="1"
-                            android:text="@string/guide_step3"
-                            android:textAppearance="?attr/textAppearanceBodyMedium" />
-
-                        <Button
-                            android:id="@+id/guide_btn_3"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/guide_go_enable" />
-                    </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 桌面 / 锁屏两面 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <include
-                    android:id="@+id/now_home"
-                    layout="@layout/item_now_scope"
+                <TextView
+                    android:id="@+id/tv_guide_hint"
                     android:layout_width="0dp"
-                    android:layout_height="460dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1" />
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
 
-                <include
-                    android:id="@+id/now_lock"
-                    layout="@layout/item_now_scope"
-                    android:layout_width="0dp"
-                    android:layout_height="460dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_guide_go"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="10dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minWidth="0dp"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:textColor="@color/image_ink"
+                    android:textSize="13sp"
+                    app:backgroundTint="@color/nav_selected_icon"
+                    app:cornerRadius="18dp" />
             </LinearLayout>
-
-            <!-- 快捷设置：任选一个库里的任意一张，应用到桌面或锁屏，
-                 应用时把这一面正在用的库一起换成这张所在的库。 -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/card_quick_set"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="0dp"
-                app:rippleColor="?attr/colorControlHighlight">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:minHeight="64dp"
-                    android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingTop="12dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="12dp">
-
-                    <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_bolt"
-                        app:tint="?attr/colorOnSurfaceVariant" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/design_quick_set_title"
-                            android:textAppearance="?attr/textAppearanceTitleSmall" />
-
-                        <TextView
-                            android:id="@+id/tv_quick_set_hint"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/design_quick_set_hint"
-                            android:textAppearance="?attr/textAppearanceBodySmall"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-                    </LinearLayout>
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:layout_marginStart="8dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_chevron_right"
-                        app:tint="?attr/colorOnSurfaceVariant" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 一键设置：右侧开关是执行键，与通知栏那颗是同一件事（拨上去把那张同时钉到桌面和锁屏，
-                 拨回去退回钉之前那一整套，判据见 PinnedWallpaper#canUndo）；卡身点按是配置入口 ——
-                 未设置直接选图，配过了弹「挑一张 / 清除」，与设置页那行同款。 -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/card_pinned"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="0dp"
-                app:rippleColor="?attr/colorControlHighlight">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:minHeight="64dp"
-                    android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingTop="12dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="12dp">
-
-                    <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_push_pin"
-                        app:tint="?attr/colorOnSurfaceVariant" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/now_pinned_title"
-                            android:textAppearance="?attr/textAppearanceTitleSmall" />
-
-                        <TextView
-                            android:id="@+id/tv_pinned"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="@string/pinned_unset"
-                            android:textAppearance="?attr/textAppearanceBodySmall"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switch_pinned"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:background="@null" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 最近切换：两面的上次/下次；整张卡就是日志入口（原来只有右下角「全部日志」那一小块能点） -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/card_recent"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:rippleColor="?attr/colorControlHighlight">
-
-                <!-- 右侧小箭头与「快捷设置」卡同款同位（20dp、右内边距 16dp），提示整卡可点 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingTop="12dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="12dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/now_recent_title"
-                            android:textAppearance="@style/TextAppearance.Ws.Section" />
-
-                        <TextView
-                            android:id="@+id/tv_timer_status"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:lineSpacingExtra="2dp"
-                            android:text="@string/timer_status_none"
-                            android:textAppearance="?attr/textAppearanceBodySmall" />
-
-                        <TextView
-                            android:id="@+id/tv_switch_log"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:textAppearance="?attr/textAppearanceBodySmall"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-                    </LinearLayout>
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:layout_marginStart="8dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_chevron_right"
-                        app:tint="?attr/colorOnSurfaceVariant" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
-    </androidx.core.widget.NestedScrollView>
-</LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+</FrameLayout>

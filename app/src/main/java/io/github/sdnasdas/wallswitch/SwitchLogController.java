@@ -90,7 +90,6 @@ final class SwitchLogController {
                             showSwitchLog();
                         }
                         Toast.makeText(a, R.string.log_clear_done, Toast.LENGTH_SHORT).show();
-                        a.refreshSwitchLogRow();
                     });
                 }, "log-clear").start())
                 .setNegativeButton(R.string.cancel, null)

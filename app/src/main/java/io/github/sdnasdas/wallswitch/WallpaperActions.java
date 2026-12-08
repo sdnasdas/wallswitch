@@ -30,9 +30,15 @@ final class WallpaperActions {
     private final MainActivity a;
     /** 程序化拨一键设置开关时置真，别把刷新当成用户拨动又去钉/退一遍。 */
     private boolean pinnedCardRefresh;
+    /** 「⋯ → 一键设置」面板开着时的内容根；没开着就没有要刷的控件。 */
+    private View pinnedRoot;
 
     WallpaperActions(MainActivity a) {
         this.a = a;
+    }
+
+    void setPinnedRoot(View root) {
+        this.pinnedRoot = root;
     }
 
     void showSetWallpaperDialog(WallpaperStore.Item item) {
@@ -282,23 +288,27 @@ final class WallpaperActions {
                 : LayoutInflater.from(a).inflate(R.layout.item_slot_lib, parent, false);
     }
 
-    /** 此刻页一键设置卡的状态刷新：开关是否钉着、副标题三态（未设置 / 已配未钉 / 已钉住）。 */
+    /** 一键设置面板的状态刷新：开关是否钉着、状态行三态（未设置 / 已配未钉 / 已钉住）。 */
     void refreshPinnedCard() {
+        final View root = pinnedRoot;
+        if (root == null) {
+            return;
+        }
         final Context app = a.getApplicationContext();
         new Thread(() -> {
             final boolean configured = PinnedWallpaper.isConfigured(app);
             final boolean pinned = configured && PinnedWallpaper.canUndo(app);
             final String lib = configured ? PinnedWallpaper.label(app) : null;
             a.runOnUiThread(() -> {
-                if (a.isFinishing() || a.isDestroyed()) {
+                if (a.isFinishing() || a.isDestroyed() || pinnedRoot != root) {
                     return;
                 }
                 pinnedCardRefresh = true;
-                MaterialSwitch sw = a.findViewById(R.id.switch_pinned);
+                MaterialSwitch sw = root.findViewById(R.id.switch_pinned);
                 sw.setChecked(pinned);
                 sw.setEnabled(configured);
                 pinnedCardRefresh = false;
-                TextView tv = a.findViewById(R.id.tv_pinned);
+                TextView tv = root.findViewById(R.id.tv_pinned);
                 if (!configured || lib == null) {
                     tv.setText(R.string.pinned_unset);
                 } else if (pinned) {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 舞台底部的渐变遮罩：图深浅不可控，控件与白字全压在这一段上，底部最暗、向上渐隐 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="90"
+        android:centerColor="#80000000"
+        android:centerY="0.55"
+        android:endColor="#00000000"
+        android:startColor="#E0000000" />
+</shape>

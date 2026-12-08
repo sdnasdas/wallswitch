@@ -52,12 +52,6 @@
 
     <!-- 定时状态行（定位“到点没切”的原因） -->
     <string name="timer_status_off">定时切换已关闭（手动切换与小组件仍可用）</string>
-    <!-- v3.14：自动切换卡片只留「到点通知」开关 + 上次/下次两个时间（全局定时总开关已移除） -->
-    <string name="timer_status_none">两个范围都未设置壁纸库（范围卡片选好库后按各自间隔到点自动切）</string>
-    <string name="timer_status_on">上次 %1$s（%2$s）｜ 下次预计 %3$s</string>
-    <string name="timer_status_overdue">⚠ 已过预计时间 %1$s 仍未见系统执行，等待调度中：点亮屏幕 / 刷新小组件 / 打开本应用会自动补切</string>
-    <string name="status_ok">成功</string>
-    <string name="status_never">尚未执行</string>
     <string name="battery_allowed">后台限制：已允许忽略电池优化 ✔</string>
     <string name="battery_denied">后台限制：未允许，定时可能被系统推迟（点按设置）</string>
     <string name="mode_order">顺序切换</string>
@@ -364,7 +358,6 @@
     <!-- v3.60 范围槽位卡片：桌面/锁屏各自绑定一个库，库不再有启用/范围属性 -->
     <string name="slot_home_title">桌面壁纸库</string>
     <string name="slot_lock_title">锁屏壁纸库</string>
-    <string name="slot_unset">点按选择壁纸库</string>
     <string name="slot_none_name">未设置</string>
     <string name="slot_help_desc">操作指南</string>
     <string name="slot_guide_msg">左右滑动可切换桌面 / 锁屏，单击修改配置、双击手动触发切换</string>
@@ -438,10 +431,6 @@
     <string name="log_clear_title">清空日志</string>
     <string name="log_clear_msg">删除桌面和锁屏两份切换日志？导出目录里的同名副本也会一起清空。\n\n（老版本写的记录是旧格式，不会自动改写，想看得整齐就清掉重新记。）</string>
     <string name="log_clear_done">日志已清空</string>
-    <string name="log_view_empty_row">还没有记录（自动切换、手动切换、换库都会记）</string>
-    <string name="log_view_latest">最近：桌面 %1$s · 锁屏 %2$s</string>
-    <string name="log_view_latest_free">最近：%1$s</string>
-    <string name="log_view_none">无</string>
     <string name="log_view_empty">还没有日志记录。\n\n自动切换成功、手动切换、换库都会记一条；「开启接管」关着时定时任务会跳过，那种周期不记。</string>
     <string name="log_view_copy">复制</string>
     <string name="log_view_copied">日志已复制</string>
@@ -605,36 +594,40 @@
     <string name="done">完成</string>
     <string name="add_short">添加</string>
     <string name="select_all">全选</string>
-    <string name="takeover_chip_on">接管中</string>
-    <string name="takeover_chip_off">未接管 · 桌面仍是系统壁纸</string>
-    <!-- 此刻页 -->
+    <!-- 此刻页（整屏壁纸舞台） -->
     <string name="now_scope_home">桌面</string>
     <string name="now_scope_lock">锁屏</string>
-    <!-- 免费态两面不再叫「桌面 / 锁屏」：左卡当前这张、右卡下一张 -->
-    <string name="free_scope_current">当前</string>
-    <string name="free_scope_next">下一张</string>
-    <string name="free_next_hint">点这张直接换</string>
-    <string name="free_next_soon">下次就换这张</string>
-    <string name="free_next_unknown">下次随机一张</string>
+    <string name="stage_more">更多</string>
+    <string name="stage_edit_preview">预览桌面效果</string>
     <string name="now_unset_lib">未设置壁纸库</string>
-    <string name="now_unset_desc">点上方选一个库</string>
-    <string name="now_next_at">下次 %1$s</string>
+    <string name="now_unset_desc">点这里选一个库</string>
+    <!-- 展签的规则行：模式 · 间隔 · 作用面 -->
+    <string name="now_rule_sync">桌面与锁屏同步</string>
+    <string name="now_rule_home_only">仅桌面</string>
+    <string name="now_rule_lock_only">仅锁屏</string>
+    <!-- 「下次切换」一行：绝对时间 + 相对时间（相对部分 60% 白） -->
+    <string name="now_next_switch_at">下次切换 %1$s</string>
+    <string name="now_next_rel">· %1$s</string>
+    <string name="now_next_rel_soon">即将切换</string>
+    <string name="now_next_rel_minutes">还有 %1$d 分钟</string>
+    <string name="now_next_rel_hours">还有 %1$d 小时</string>
+    <string name="now_next_rel_hours_minutes">还有 %1$d 小时 %2$d 分</string>
     <string name="now_next_overdue">已过预计时间，等待补切</string>
     <string name="now_next_none">尚未排定</string>
-    <!-- 事件档没有「下次几点」：卡片这一行直说下次什么时候换（v3.170） -->
+    <!-- 事件档没有「下次几点」：这一行直说下次什么时候换（v3.170） -->
     <string name="now_next_return">下次回桌面时</string>
     <string name="now_next_screen_off">下次灭屏时</string>
-    <string name="now_recent_title">最近切换</string>
     <string name="pinned_pick">选一张</string>
     <string name="pinned_clear">清除</string>
-    <!-- 首次使用三步引导（取代原来那条「未启用」横幅） -->
-    <string name="guide_title">三步开始</string>
-    <string name="guide_sub">做完这三步，桌面就由本应用按时自动换壁纸</string>
-    <string name="guide_step1">新建一个库并添加壁纸</string>
+    <!-- 首次使用三步引导：单步卡，当前步 = 第一个还没做完的步 -->
+    <string name="guide_step_counter">第 %1$d 步 / 共 3 步</string>
+    <string name="guide_step1_title">先选一个库</string>
     <string name="guide_step2">为桌面选一个壁纸库</string>
     <string name="guide_step3">把本应用设为动态壁纸</string>
-    <string name="guide_go_add">去添加</string>
-    <string name="guide_go_pick">选择</string>
+    <string name="guide_hint_1">选好后会按间隔自动轮换</string>
+    <string name="guide_hint_2">桌面就按这个库的规则换</string>
+    <string name="guide_hint_3">开启后桌面由本应用接管</string>
+    <string name="guide_go_choose">去选择</string>
     <string name="guide_go_enable">去开启</string>
     <!-- 图库 -->
     <string name="gallery_reorder">调整顺序</string>
@@ -785,8 +778,4 @@
     <string name="sel_night_off">解除禁用</string>
     <string name="night_mark_done">已对 %1$d 张开启夜间禁用</string>
     <string name="night_unmark_done">已对 %1$d 张解除夜间禁用</string>
-    <string name="timer_status_return">回桌面时切换 · 上次 %1$s</string>
-    <string name="timer_status_return_never">回桌面时切换 · 尚未切换过</string>
-    <string name="timer_status_screen_off">灭屏时切换 · 上次 %1$s</string>
-    <string name="timer_status_screen_off_never">灭屏时切换 · 尚未切换过</string>
 </resources>

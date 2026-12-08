@@ -9,11 +9,14 @@ import android.util.AttributeSet;
 import android.view.View;
 import android.widget.FrameLayout;
 
-/** 把一级页内容录进一份 RenderNode，供 {@link LiquidGlassView} 在自己身上折射重绘。 */
+import java.util.ArrayList;
+import java.util.List;
+
+/** 把内容录进一份 RenderNode，供 {@link LiquidGlassView} / {@link StageGlassView} 在自己身上折射重绘。 */
 public class GlassSource extends FrameLayout {
 
     private RenderNode node;
-    private View listener;
+    private final List<View> listeners = new ArrayList<>();
 
     public GlassSource(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -24,7 +27,9 @@ public class GlassSource extends FrameLayout {
     }
 
     void setListener(View glass) {
-        listener = glass;
+        if (!listeners.contains(glass)) {
+            listeners.add(glass);
+        }
     }
 
     @Override
@@ -52,8 +57,10 @@ public class GlassSource extends FrameLayout {
     }
 
     private void notifyGlass() {
-        if (listener != null && listener.getVisibility() == VISIBLE) {
-            listener.invalidate();
+        for (View glass : listeners) {
+            if (glass.getVisibility() == VISIBLE) {
+                glass.invalidate();
+            }
         }
     }
 }

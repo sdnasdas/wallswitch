@@ -10,6 +10,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.content.res.TypedArray;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -18,6 +19,7 @@ import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
@@ -63,6 +65,7 @@ import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.NumberPicker;
+import android.widget.PopupWindow;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -118,8 +121,10 @@ import java.util.concurrent.Executors;
 /**
  * 主界面 v3.134：单 Activity + 底部三栏。
  * <ul>
- *   <li><b>此刻</b>：桌面 / 锁屏两张竖向预览卡（在屏那张成品图），各带上一张 / 暂停 / 下一张，
- *       点预览图开详情、点库名进库定位、长按卡身开设置；没配好时顶上是三步引导；下面是快捷设置与最近切换。</li>
+ *   <li><b>此刻</b>：整屏壁纸舞台 —— 整屏等比呈现当前在屏那张成品图（fitCenter，零裁切零变形），
+ *       控件全浮在图上：左上分面胶囊（免费态两个并排图标不可切 / PRO 态可切换）、右上切换日志，
+ *       底部是三颗控制键 + 「⋯」（快捷设置 / 一键设置）、库名、规则行（点开切换配置）与「下次切换」一行；
+ *       没配好时整屏是空白底 + 单步引导卡。</li>
  *   <li><b>图库</b>：库卡片两列网格，点进库详情（三列壁纸网格 + 「设为桌面 / 设为锁屏」），
  *       点一张进全屏单张详情（调整取景 / 设为桌面 / 改标题 / 删除）；长按进多选。</li>
  *   <li><b>设置</b>：{@link SettingsFragment}（原左侧抽屉）。</li>
@@ -197,9 +202,36 @@ public class MainActivity extends AppCompatActivity {
     private int classicNavItemPaddingTop;
     private int classicNavItemPaddingBottom;
 
-    // ---- 此刻 ----
-    private ScopeViews homeViews, lockViews;
+    // ---- 此刻（整屏壁纸舞台） ----
+    private StageViews stageViews;
+    private StageBackdrop stageBackdrop;
+    private final List<StageGlassView> stageGlass = new ArrayList<>();
+    /** 舞台现在展示哪一面：PRO 态跟着左上角那枚胶囊走，免费态恒为桌面。 */
+    private boolean stageForHome = true;
+    /** 引导卡是否露着：露着时整屏是空白底，不放控制键、展签、「⋯」与切换日志。 */
+    private boolean stageGuideVisible;
+    /** 沉浸全屏：单击壁纸空白处进，只留壁纸与右上角那枚编辑键；再点一下壁纸或按返回键退出。 */
+    private boolean stageImmersive;
+    /** 舞台上现在有没有一张成品图可看（引导态 / 未设置库时没有，点了也不进沉浸）。 */
+    private boolean stageHasImage;
+    private int stageGuideStep = 1;
+    private String stageBlurKey;
+    /** 舞台当前绑的那张成品图 id（尺寸变了要按新尺寸重算预模糊底）。 */
+    private String stageImageId;
+    /** 「下次切换」那半句相对时间每 30 秒跳一次字，只在页面可见时跑。 */
+    private final Handler stageTicker = new Handler(Looper.getMainLooper());
+    private final Runnable stageTick = new Runnable() {
+        @Override
+        public void run() {
+            if (currentTab != R.id.nav_now || stageViews == null || stageGuideVisible) {
+                return;
+            }
+            bindNextLine(stageFace());
+            stageTicker.postDelayed(this, 30_000L);
+        }
+    };
     private BottomSheetDialog quickSheet;
+    private BottomSheetDialog pinnedSheet;
     private List<LibraryStore.Library> quickLibs = new ArrayList<>();
     private QuickPickAdapter quickPickAdapter;
     private String quickLibId;
@@ -423,6 +455,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onPause() {
         // 离开前台（进裁剪页、切走、锁屏）就把实况停掉，播放器与解码器一并释放
         stopLive();
+        stopStageTicker();
         super.onPause();
     }
 
@@ -484,8 +517,15 @@ public class MainActivity extends AppCompatActivity {
     private void applyBottomInset() {
         boolean barShown = bottomNav.getVisibility() == View.VISIBLE
                 || selectionBar.getVisibility() == View.VISIBLE;
-        findViewById(R.id.main_root).setPadding(
-                barInsets[0], barInsets[1], barInsets[2], barShown ? 0 : barInsets[3]);
+        // 一级页统一钻到状态栏下（与此刻页一致）：根布局不再垫状态栏，那截由各页自己的底色铺满，
+        // 切页时它跟着页面一起淡入淡出 —— 否则此刻是壁纸、别页是窗口底色，切换会在状态栏那一截突然变色。
+        // 各页内容仍从状态栏下方开始，由 applyPageTopInset 自己垫。
+        // 沉浸全屏时底栏已收起，底部也不能再垫系统栏内边距（壁纸要铺到屏幕最底）
+        int bottom = barShown || stageImmersive ? 0 : barInsets[3];
+        findViewById(R.id.main_root).setPadding(barInsets[0], 0, barInsets[2], bottom);
+        applyPageTopInset(pageGallery);
+        applyPageTopInset(pageRanking);
+        applyPageTopInset(pageSettings);
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navGlass.getLayoutParams();
         int bottomMargin = capsuleNav ? barInsets[3] + dp(12) : 0;
         if (lp.bottomMargin != bottomMargin) {
@@ -497,11 +537,7 @@ public class MainActivity extends AppCompatActivity {
             navGlass.setVisibility(glass);
         }
         int inset = floatingNavInset();
-        View nowScroll = findViewById(R.id.scroll_now);
-        if (nowScroll.getPaddingBottom() != inset) {
-            nowScroll.setPadding(nowScroll.getPaddingLeft(), nowScroll.getPaddingTop(),
-                    nowScroll.getPaddingRight(), inset);
-        }
+        applyStageInsets();
         if (gallery.isInitialized()) {
             gallery.setBottomInset(inset);
         }
@@ -512,12 +548,73 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /** 此刻之外的一级页自己垫状态栏：底色铺满那截，内容从状态栏下方开始。 */
+    private void applyPageTopInset(View page) {
+        if (page == null || page.getPaddingTop() == barInsets[1]) {
+            return;
+        }
+        page.setPadding(page.getPaddingLeft(), barInsets[1], page.getPaddingRight(),
+                page.getPaddingBottom());
+    }
+
     int floatingNavInset() {
         if (!capsuleNav || bottomNav.getVisibility() != View.VISIBLE) {
             return 0;
         }
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navGlass.getLayoutParams();
         return Math.max(dp(CAPSULE_NAV_HEIGHT_DP), bottomNav.getHeight()) + lp.bottomMargin;
+    }
+
+    /**
+     * 舞台的避让：成品图从屏幕顶端铺起，顶栏浮层自己把状态栏让出来；
+     * 底部浮层与引导卡让开底栏胶囊，底部遮罩按舞台高度取 45%。
+     */
+    private void applyStageInsets() {
+        if (stageViews == null) {
+            return;
+        }
+        stageViews.top.setPadding(dp(12), barInsets[1] + dp(4), dp(6), 0);
+        // 沉浸全屏那枚编辑键与顶栏同一套避让
+        ViewGroup.MarginLayoutParams editLp =
+                (ViewGroup.MarginLayoutParams) stageViews.edit.getLayoutParams();
+        int editTop = barInsets[1] + dp(4);
+        if (editLp.topMargin != editTop) {
+            editLp.topMargin = editTop;
+            stageViews.edit.setLayoutParams(editLp);
+        }
+        int bottom = floatingNavInset() + dp(10);
+        stageViews.bottom.setPadding(dp(16), dp(8), dp(16), bottom);
+        ViewGroup.MarginLayoutParams guide =
+                (ViewGroup.MarginLayoutParams) stageViews.guide.getLayoutParams();
+        if (guide.bottomMargin != bottom) {
+            guide.bottomMargin = bottom;
+            stageViews.guide.setLayoutParams(guide);
+        }
+        int stageHeight = pageNow.getHeight();
+        if (stageHeight > 0) {
+            View scrim = pageNow.findViewById(R.id.stage_scrim_bottom);
+            ViewGroup.LayoutParams scrimLp = scrim.getLayoutParams();
+            int want = Math.round(stageHeight * 0.45f);
+            if (scrimLp.height != want) {
+                scrimLp.height = want;
+                scrim.setLayoutParams(scrimLp);
+            }
+        }
+    }
+
+    /**
+     * 状态栏一律透明：那截由各页自己的底色铺满（此刻是壁纸、别页是页面底色），
+     * 切页时跟着页面一起淡入淡出，不会出现「状态栏那一截突然变色」的割裂。
+     * 图标明暗：舞台露着时恒为白色（壁纸明暗不定），其余按主题深浅色。
+     */
+    private void syncStageSystemBars() {
+        boolean stage = currentTab == R.id.nav_now && !detailOpen && !libraryOpen
+                && !log.isOpenOrPending() && settingsSecondaryKey == null;
+        Window window = getWindow();
+        window.setStatusBarColor(Color.TRANSPARENT);
+        WindowCompat.getInsetsController(window, window.getDecorView())
+                .setAppearanceLightStatusBars(stage ? false
+                        : getResources().getBoolean(R.bool.light_system_bars));
     }
 
     /** 设置页那颗开关：底部三栏用悬浮胶囊还是贴底经典。 */
@@ -659,6 +756,8 @@ public class MainActivity extends AppCompatActivity {
                 : id == R.id.nav_settings ? pageSettings : pageNow;
         currentTab = id;
         updateBottomNav();
+        syncStageSystemBars();
+        startStageTicker();
         Runnable prepare = () -> {
             android.os.Trace.beginSection("ui.page.prepare");
             try {
@@ -703,7 +802,8 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         boolean secondary = gallery.inMode()
-                || wallpaperAdapter.isOrganizeMode();
+                || wallpaperAdapter.isOrganizeMode()
+                || stageImmersive;
         bottomNav.setVisibility(secondary ? View.GONE : View.VISIBLE);
         applyBottomInset();
     }
@@ -749,6 +849,7 @@ public class MainActivity extends AppCompatActivity {
         wallpaperFilter = 0;
         prefs.edit().putString(LibraryStore.KEY_CURRENT_LIB, libId).apply();
         libraryOpen = true;
+        syncStageSystemBars();
         if (locateWallpaperId == null) {
             libraryRecycler.scrollToPosition(0);
         }
@@ -936,6 +1037,7 @@ public class MainActivity extends AppCompatActivity {
         exitOrganizeMode();
         closeDetail();
         libraryOpen = false;
+        syncStageSystemBars();
         refreshLibs();
         motion.hide(pageLibrary);
         motion.whenIdle("library-close", () -> {
@@ -970,6 +1072,7 @@ public class MainActivity extends AppCompatActivity {
         }
         settingsSecondaryKey = key;
         settingsSecondaryTitle = title == null ? "" : title.toString();
+        syncStageSystemBars();
         ensureSettingsSecondary(key);
         setSettingsSecondaryTitle(settingsSecondaryTitle);
         motion.show(pageSettingsSecondary, () -> settingsReady(R.id.settings_secondary_container));
@@ -994,6 +1097,7 @@ public class MainActivity extends AppCompatActivity {
     private void closeSettingsSecondary() {
         settingsSecondaryKey = null;
         settingsSecondaryTitle = null;
+        syncStageSystemBars();
         motion.hide(pageSettingsSecondary);
         motion.whenIdle("settings-home", this::refreshSettings);
     }
@@ -1005,6 +1109,10 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (stageImmersive) {
+                    setStageImmersive(false);
+                    return;
+                }
                 if (detailOpen) {
                     if (detailPreview) {
                         exitDetailPreview();
@@ -1080,6 +1188,8 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        syncStageSystemBars();
+        startStageTicker();
         // 自愈：每次回到应用都核对一遍排定（槽位配置没变时走 KEEP，不碰系统里已有的周期格子）
         TimerScheduler.scheduleAll(this);
         // 时段换库的边界任务同样核对一遍（指纹相同不重排；被 ROM 清掉时这里补上）
@@ -1256,206 +1366,142 @@ public class MainActivity extends AppCompatActivity {
 
     // ==================== 此刻 ====================
 
-    /** 此刻页的一面（桌面 / 锁屏共用一份布局）。 */
-    private final class ScopeViews {
-        final boolean forHome;
-        final MaterialCardView card;
-        final ImageView thumb, scopeIcon;
-        final TextView scope, lib, next, desc;
-        final MaterialButton prev, pause, nextBtn;
+    /** 此刻页的整屏舞台：成品图 + 浮在上面的顶栏、展签与控制键（PRO 态可在桌面 / 锁屏两面之间切换）。 */
+    private final class StageViews {
+        final ImageView image, blur, fading;
+        final View top, faceFree, facePro, segHome, segLock, log, more, edit, bottom, guide;
+        final ImageButton prev, pause, nextBtn;
+        final TextView lib, rule, nextAbs, nextRel;
 
-        ScopeViews(View root, boolean forHome) {
-            this.forHome = forHome;
-            card = (MaterialCardView) root;
-            thumb = root.findViewById(R.id.img_now_thumb);
-            scopeIcon = root.findViewById(R.id.img_now_scope);
-            scope = root.findViewById(R.id.tv_now_scope);
-            lib = root.findViewById(R.id.tv_now_lib);
-            next = root.findViewById(R.id.tv_now_next);
-            desc = root.findViewById(R.id.tv_now_desc);
-            prev = root.findViewById(R.id.btn_now_prev);
-            pause = root.findViewById(R.id.btn_now_pause);
-            nextBtn = root.findViewById(R.id.btn_now_next);
-            View preview = root.findViewById(R.id.now_preview);
-            preview.setOnClickListener(v -> openScopeDetail(forHome));
-            root.findViewById(R.id.btn_now_settings).setOnClickListener(v -> showSlotSettingsSheet(forHome));
-            View.OnLongClickListener openSettings = v -> {
-                showSlotSettingsSheet(forHome);
-                return true;
-            };
-            // 卡身/预览区长按与右上角齿轮同一功能；三颗切换键仍保留自己的点按动作。
-            root.setOnLongClickListener(openSettings);
-            preview.setOnLongClickListener(openSettings);
-            lib.setOnLongClickListener(openSettings);
-            lib.setOnClickListener(v -> openScopeLibrary(forHome));
-            prev.setOnClickListener(v -> slotSwitchPrev(forHome));
-            pause.setOnClickListener(v -> toggleSlotPause(forHome));
-            nextBtn.setOnClickListener(v -> slotSwitchNow(forHome));
+        StageViews(View root) {
+            image = root.findViewById(R.id.img_stage);
+            blur = root.findViewById(R.id.img_stage_blur);
+            fading = root.findViewById(R.id.img_stage_prev);
+            top = root.findViewById(R.id.stage_top);
+            faceFree = root.findViewById(R.id.face_free);
+            facePro = root.findViewById(R.id.face_pro);
+            segHome = root.findViewById(R.id.seg_home);
+            segLock = root.findViewById(R.id.seg_lock);
+            log = root.findViewById(R.id.btn_stage_log);
+            more = root.findViewById(R.id.btn_stage_more);
+            edit = root.findViewById(R.id.btn_stage_edit);
+            bottom = root.findViewById(R.id.stage_bottom);
+            guide = root.findViewById(R.id.card_guide);
+            prev = root.findViewById(R.id.btn_stage_prev);
+            pause = root.findViewById(R.id.btn_stage_pause);
+            nextBtn = root.findViewById(R.id.btn_stage_next);
+            lib = root.findViewById(R.id.tv_stage_lib);
+            rule = root.findViewById(R.id.tv_stage_rule);
+            nextAbs = root.findViewById(R.id.tv_stage_next_abs);
+            nextRel = root.findViewById(R.id.tv_stage_next_rel);
         }
     }
 
     private void setupNowPage() {
-        MaterialToolbar toolbar = findViewById(R.id.toolbar_now);
-        toolbar.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == R.id.action_log) {
-                showSwitchLog();
-            } else if (item.getItemId() == R.id.action_takeover_info) {
-                showTakeoverInfoDialog();
+        stageViews = new StageViews(pageNow);
+        stageBackdrop = new StageBackdrop(pageNow);
+        collectStageGlass(pageNow);
+        GlassSource stageSource = pageNow.findViewById(R.id.stage_source);
+        for (StageGlassView glass : stageGlass) {
+            glass.setBackdrop(stageBackdrop);
+            glass.setSource(stageSource);
+        }
+        // 相对时间跳字不影响排版：按最长文案把宽度预留出来
+        String longest = getString(R.string.now_next_rel,
+                getString(R.string.now_next_rel_hours_minutes, 23, 59));
+        stageViews.nextRel.setMinWidth(
+                (int) Math.ceil(stageViews.nextRel.getPaint().measureText(longest)) + 1);
+
+        stageViews.log.setOnClickListener(v -> showSwitchLog());
+        stageViews.more.setOnClickListener(v -> showStageMore());
+        stageViews.edit.setOnClickListener(v -> openStagePreview());
+        stageViews.segHome.setOnClickListener(v -> selectStageFace(true));
+        stageViews.segLock.setOnClickListener(v -> selectStageFace(false));
+        // 单击壁纸空白处：进/出沉浸全屏（只留壁纸与右上角那枚编辑键）
+        stageViews.image.setOnClickListener(v -> {
+            if (stageImmersive) {
+                setStageImmersive(false);
+            } else if (stageHasImage) {
+                setStageImmersive(true);
             }
+        });
+        // 整屏长按保留给老用户：与规则行同一个「切换配置」面板
+        stageViews.image.setOnLongClickListener(v -> {
+            showSlotSettingsSheet(stageFace());
             return true;
         });
-        homeViews = new ScopeViews(findViewById(R.id.now_home), true);
-        lockViews = new ScopeViews(findViewById(R.id.now_lock), false);
-        applyNowCardHeight();
-        findViewById(R.id.guide_btn_1).setOnClickListener(v -> {
-            bottomNav.setSelectedItemId(R.id.nav_gallery);
-            if (LibraryStore.load(this).isEmpty()) {
-                showNewLibDialog();
+        stageViews.lib.setOnClickListener(v -> openScopeLibrary(stageFace()));
+        stageViews.rule.setOnClickListener(v -> showSlotSettingsSheet(stageFace()));
+        stageViews.prev.setOnClickListener(v -> slotSwitchPrev(stageFace()));
+        stageViews.pause.setOnClickListener(v -> toggleSlotPause(stageFace()));
+        stageViews.nextBtn.setOnClickListener(v -> slotSwitchNow(stageFace()));
+        stageViews.guide.findViewById(R.id.btn_guide_go).setOnClickListener(v -> onGuideGo());
+        // 舞台尺寸变了（首帧布局、转屏、分屏）避让与预模糊底都要跟着重算
+        pageNow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t != ob - ot || r - l != or - ol) {
+                applyStageInsets();
+                requestStageBlur(stageImageId);
             }
         });
-        findViewById(R.id.guide_btn_2).setOnClickListener(v -> showSlotSettingsSheet(true));
-        findViewById(R.id.guide_btn_3).setOnClickListener(v -> enableTakeover());
-        findViewById(R.id.card_quick_set).setOnClickListener(v -> showQuickSetSheet());
-        findViewById(R.id.card_pinned).setOnClickListener(v -> onPinnedCardTapped());
-        ((MaterialSwitch) findViewById(R.id.switch_pinned)).setOnCheckedChangeListener(
-                (b, on) -> onPinnedSwitchToggled(on));
-        findViewById(R.id.card_recent).setOnClickListener(v -> showSwitchLog());
     }
 
-    /** 两张卡按屏幕高宽比取高：宽度铺满两列，高度 = 卡宽 × 屏幕高/宽，夹在 300–420dp。 */
-    private void applyNowCardHeight() {
-        DisplayMetrics dm = getResources().getDisplayMetrics();
-        if (dm.widthPixels <= 0 || dm.heightPixels <= 0) {
+    private void collectStageGlass(View root) {
+        if (root instanceof StageGlassView) {
+            stageGlass.add((StageGlassView) root);
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectStageGlass(group.getChildAt(i));
+            }
+        }
+    }
+
+    /** 舞台现在展示哪一面：免费态只有桌面一面，PRO 态跟着左上角那枚胶囊走。 */
+    private boolean stageFace() {
+        return !ProGate.isPro(this) || stageForHome;
+    }
+
+    private void selectStageFace(boolean forHome) {
+        if (!ProGate.isPro(this) || stageForHome == forHome) {
             return;
         }
-        int cardWidth = Math.max(1, (dm.widthPixels - dp(32) - dp(12)) / 2);
-        int height = Math.round(cardWidth * (float) dm.heightPixels / dm.widthPixels);
-        height = Math.max(dp(300), Math.min(height, dp(420)));
-        setNowCardHeight(R.id.now_home, height);
-        setNowCardHeight(R.id.now_lock, height);
-    }
-
-    private void setNowCardHeight(int id, int height) {
-        View card = findViewById(id);
-        ViewGroup.LayoutParams params = card.getLayoutParams();
-        if (params != null && params.height != height) {
-            params.height = height;
-            card.setLayoutParams(params);
-        }
+        stageForHome = forHome;
+        bindStage();
     }
 
     void refreshNowPage() {
-        refreshSlotCards();
         refreshTakeoverUi();
-        refreshTimerStatus();
-        refreshSwitchLogRow();
-        refreshPinnedCard();
-        // 免费态不该出现「桌面 / 锁屏」：快捷设置的副标题跟着权益换一句
-        TextView quickHint = findViewById(R.id.tv_quick_set_hint);
-        if (quickHint != null) {
-            quickHint.setText(ProGate.isPro(this)
-                    ? R.string.design_quick_set_hint : R.string.design_quick_set_hint_free);
-        }
     }
 
     /** 两面预览卡重绑（老名字留着：切换、改槽位、改配色之后各处都调它）。 */
     private void refreshSlotCards() {
-        if (homeViews == null) {
-            return;
-        }
-        bindScope(homeViews);
-        bindScope(lockViews);
+        bindStage();
     }
 
-    /** 绑一面：整图卡片，字与控件固定在中性白；图跟着该面在屏那张走。 */
-    private void bindScope(ScopeViews v) {
-        int inkColor = getColor(R.color.image_ink);
-        int dimColor = getColor(R.color.image_ink_dim);
-        ColorStateList ink = ColorStateList.valueOf(inkColor);
-        v.card.setStrokeWidth(0);
-        v.scope.setTextColor(inkColor);
-        v.lib.setTextColor(inkColor);
-        v.next.setTextColor(dimColor);
-        v.desc.setTextColor(dimColor);
-        v.prev.setIconTint(ink);
-        v.pause.setIconTint(ink);
-        v.nextBtn.setIconTint(ink);
-        ((ImageView) v.card.findViewById(R.id.btn_now_settings)).setImageTintList(ink);
-        v.lib.setCompoundDrawableTintList(ink);
-
-        if (!ProGate.isPro(this)) {
-            bindFreeScope(v, dimColor);
+    /** 绑舞台：整屏那张成品图 + 浮在上面的展签与控制键；引导态下整屏留空白底。 */
+    private void bindStage() {
+        if (stageViews == null) {
+            return;
+        }
+        StageViews v = stageViews;
+        boolean pro = ProGate.isPro(this);
+        boolean forHome = stageFace();
+        v.faceFree.setVisibility(pro ? View.GONE : View.VISIBLE);
+        v.facePro.setVisibility(pro ? View.VISIBLE : View.GONE);
+        v.segHome.setSelected(forHome);
+        v.segLock.setSelected(!forHome);
+        stageHasImage = false;
+        if (stageGuideVisible) {
+            clearStageImage();
             return;
         }
 
-        // PRO 态：把免费态改过的可见性与点按恢复成「一面」的样子
-        v.scopeIcon.setVisibility(View.VISIBLE);
-        v.prev.setVisibility(View.VISIBLE);
-        v.pause.setVisibility(View.VISIBLE);
-        v.nextBtn.setVisibility(View.VISIBLE);
-        v.card.findViewById(R.id.btn_now_settings).setVisibility(View.VISIBLE);
-        View preview = v.card.findViewById(R.id.now_preview);
-        preview.setOnClickListener(vv -> openScopeDetail(v.forHome));
-        View.OnLongClickListener openSettings = vv -> {
-            showSlotSettingsSheet(v.forHome);
-            return true;
-        };
-        v.card.setOnLongClickListener(openSettings);
-        preview.setOnLongClickListener(openSettings);
-        v.lib.setOnLongClickListener(openSettings);
-        v.lib.setOnClickListener(vv -> openScopeLibrary(v.forHome));
-
-        v.scopeIcon.setImageResource(v.forHome ? R.drawable.ic_home : R.drawable.ic_lock);
-        v.scopeIcon.setImageTintList(ink);
-        v.scope.setText(v.forHome ? R.string.now_scope_home : R.string.now_scope_lock);
-        bindScopeData(v, dimColor, false);
-    }
-
-    /**
-     * 免费态的一面：不再出现「桌面 / 锁屏」。
-     * 左卡 = 当前在屏那张（沿用桌面槽位与三颗键），右卡 = 顺序模式下即将换上的那张，点整卡直接切过去。
-     */
-    private void bindFreeScope(ScopeViews v, int dimColor) {
-        v.scopeIcon.setVisibility(View.GONE);
-        v.scope.setText(v.forHome ? R.string.free_scope_current : R.string.free_scope_next);
-        if (v.forHome) {
-            v.prev.setVisibility(View.VISIBLE);
-            v.pause.setVisibility(View.VISIBLE);
-            v.nextBtn.setVisibility(View.VISIBLE);
-            v.card.findViewById(R.id.btn_now_settings).setVisibility(View.VISIBLE);
-            View preview = v.card.findViewById(R.id.now_preview);
-            preview.setOnClickListener(vv -> openScopeDetail(true));
-            View.OnLongClickListener openSettings = vv -> {
-                showSlotSettingsSheet(true);
-                return true;
-            };
-            v.card.setOnLongClickListener(openSettings);
-            preview.setOnLongClickListener(openSettings);
-            v.lib.setOnLongClickListener(openSettings);
-            v.lib.setOnClickListener(vv -> openScopeLibrary(true));
-            bindScopeData(v, dimColor, true);
-            return;
-        }
-        // 右卡只做「预告 + 一键换上」，不配置、不暂停
-        v.prev.setVisibility(View.GONE);
-        v.pause.setVisibility(View.GONE);
-        v.nextBtn.setVisibility(View.GONE);
-        v.card.findViewById(R.id.btn_now_settings).setVisibility(View.GONE);
-        View preview = v.card.findViewById(R.id.now_preview);
-        preview.setOnClickListener(vv -> slotSwitchNow(true));
-        preview.setOnLongClickListener(null);
-        v.card.setOnLongClickListener(null);
-        v.lib.setOnClickListener(null);
-        v.lib.setOnLongClickListener(null);
-        bindFreeNextData(v, dimColor);
-    }
-
-    /** 一面的上屏数据（PRO 两面与免费左卡共用）。freeMode 只影响空状态那颗占位图标。 */
-    private void bindScopeData(ScopeViews v, int dimColor, boolean freeMode) {
-        boolean paused = LibraryStore.slotPaused(this, v.forHome);
-        v.pause.setIconResource(paused ? R.drawable.ic_play : R.drawable.ic_pause);
-        v.pause.setContentDescription(getString(paused ? R.string.design_resume_switch : R.string.design_pause_switch));
-        LibraryStore.Library lib = LibraryStore.slotLib(this, v.forHome);
+        LibraryStore.Library lib = LibraryStore.slotLib(this, forHome);
+        boolean paused = LibraryStore.slotPaused(this, forHome);
+        v.pause.setImageResource(paused ? R.drawable.ic_play : R.drawable.ic_pause);
+        v.pause.setContentDescription(
+                getString(paused ? R.string.design_resume_switch : R.string.design_pause_switch));
         float controlAlpha = lib == null ? 0.35f : 1f;
         v.prev.setEnabled(lib != null);
         v.pause.setEnabled(lib != null);
@@ -1463,78 +1509,320 @@ public class MainActivity extends AppCompatActivity {
         v.prev.setAlpha(controlAlpha);
         v.pause.setAlpha(controlAlpha);
         v.nextBtn.setAlpha(controlAlpha);
+        bindNextLine(forHome);
+
         if (lib == null) {
             v.lib.setText(R.string.now_unset_lib);
-            v.next.setText(R.string.now_unset_desc);
-            v.desc.setText(R.string.slot_unset);
-            v.thumb.setTag(null);
-            v.thumb.setScaleType(ImageView.ScaleType.CENTER);
-            v.thumb.setImageResource(freeMode ? R.drawable.ic_tab_wallpaper
-                    : (v.forHome ? R.drawable.ic_home : R.drawable.ic_lock));
-            v.thumb.setImageTintList(ColorStateList.valueOf(dimColor));
+            v.rule.setText(R.string.now_unset_desc);
+            clearStageImage();
             return;
         }
         v.lib.setText(lib.name);
-        v.next.setText(nextLine(v.forHome));
-        v.desc.setText(slotIntervalDisplay(v.forHome));
-        String id = slotThumbId(lib.id, v.forHome);
-        v.thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        v.rule.setText(ruleLine(forHome));
+        String id = slotThumbId(lib.id, forHome);
         if (id == null) {
-            v.thumb.setTag(null);
-            v.thumb.setImageTintList(null);
-            v.thumb.setImageDrawable(null);
+            clearStageImage();
             return;
         }
-        images.full(v.thumb, id, "p:", getResources().getDisplayMetrics().widthPixels);
+        // 整屏展示要按屏幕长边解码（沿用 widthPixels 会把竖图降采样糊掉）
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        // 换面 / 换图走交叉淡入：旧图先挪到 fading 那层压着，等新图到位再把它淡出
+        boolean cross = !id.equals(stageImageId) && v.image.getDrawable() != null;
+        Drawable old = cross ? v.image.getDrawable() : null;
+        if (cross) {
+            v.fading.setImageDrawable(old);
+        }
+        stageImageId = id;
+        stageHasImage = true;
+        images.full(v.image, id, "s:", Math.max(dm.widthPixels, dm.heightPixels));
+        requestStageBlur(id);
+        if (cross) {
+            fadeOutStageFading(old);
+        }
     }
 
-    /** 免费态右卡：预告顺序模式下即将换上的那张；随机模式没有可预告的下一张。 */
-    private void bindFreeNextData(ScopeViews v, int dimColor) {
-        LibraryStore.Library lib = LibraryStore.slotLib(this, true);
+    private void clearStageImage() {
+        stageImageId = null;
+        stageHasImage = false;
+        stageViews.fading.animate().cancel();
+        stageViews.fading.setVisibility(View.GONE);
+        stageViews.fading.setImageDrawable(null);
+        stageViews.image.setTag(null);
+        stageViews.image.setImageDrawable(null);
+        requestStageBlur(null);
+    }
+
+    /** 交叉淡入：等新图到位（最多等 600ms）后把旧图层淡出，手感跟桌面换壁纸一致。 */
+    private void fadeOutStageFading(Drawable old) {
+        final ImageView fading = stageViews.fading;
+        final ImageView image = stageViews.image;
+        final long deadline = SystemClock.uptimeMillis() + 600L;
+        fading.animate().cancel();
+        fading.setAlpha(1f);
+        fading.setVisibility(View.VISIBLE);
+        image.post(new Runnable() {
+            @Override
+            public void run() {
+                Drawable now = image.getDrawable();
+                if ((now == null || now == old) && SystemClock.uptimeMillis() < deadline) {
+                    image.postDelayed(this, 16L);
+                    return;
+                }
+                fading.animate().alpha(0f).setDuration(280L)
+                        .withEndAction(() -> {
+                            fading.setVisibility(View.GONE);
+                            fading.setImageDrawable(null);
+                        })
+                        .start();
+            }
+        });
+    }
+
+    /** 舞台上的浮层显隐：引导态只留左上角两个图标，沉浸全屏只留右上角那枚编辑键。 */
+    private void syncStageChrome() {
+        if (stageViews == null) {
+            return;
+        }
+        boolean plain = !stageGuideVisible && !stageImmersive;
+        stageViews.top.setVisibility(stageImmersive ? View.GONE : View.VISIBLE);
+        stageViews.log.setVisibility(plain ? View.VISIBLE : View.GONE);
+        stageViews.bottom.setVisibility(plain ? View.VISIBLE : View.GONE);
+        stageViews.edit.setVisibility(stageImmersive ? View.VISIBLE : View.GONE);
+    }
+
+    /** 进/出沉浸全屏：只留壁纸与编辑键，底栏胶囊也一并收起（底部不再留系统栏内边距）。 */
+    private void setStageImmersive(boolean on) {
+        if (stageImmersive == on) {
+            return;
+        }
+        stageImmersive = on;
+        syncStageChrome();
+        updateBottomNav();
+    }
+
+    /** 沉浸全屏里那枚编辑键：开单张详情并直接进「桌面图标预览」。 */
+    private void openStagePreview() {
+        setStageImmersive(false);
+        if (!openStageDetail()) {
+            Toast.makeText(this, R.string.design_no_preview, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // 详情页进场放完再进预览：预览要收顶栏/底栏并藏系统栏，和进场动效抢会闪
+        motion.whenIdle("stage-preview", this::toggleDetailPreview);
+    }
+
+    /** 打开当前这一面在屏那张的单张详情；找不到那张返回 false。 */
+    private boolean openStageDetail() {
+        boolean forHome = stageFace();
+        LibraryStore.Library lib = LibraryStore.slotLib(this, forHome);
         if (lib == null) {
-            v.lib.setText(R.string.now_unset_lib);
-            v.desc.setText(R.string.slot_unset);
-            v.next.setText(R.string.now_unset_desc);
-            v.thumb.setTag(null);
-            v.thumb.setScaleType(ImageView.ScaleType.CENTER);
-            v.thumb.setImageResource(R.drawable.ic_tab_wallpaper);
-            v.thumb.setImageTintList(ColorStateList.valueOf(dimColor));
-            return;
+            return false;
         }
-        v.lib.setText(lib.name);
-        v.desc.setText(R.string.free_next_hint);
-        String nextId = Switcher.peekNext(this, lib.id, true);
-        if (nextId == null) {
-            v.next.setText(R.string.free_next_unknown);
-            v.thumb.setTag(null);
-            v.thumb.setScaleType(ImageView.ScaleType.CENTER);
-            v.thumb.setImageResource(R.drawable.ic_tab_wallpaper);
-            v.thumb.setImageTintList(ColorStateList.valueOf(dimColor));
-            return;
+        String id = slotThumbId(lib.id, forHome);
+        List<WallpaperStore.Item> items = WallpaperStore.loadByLib(this, lib.id);
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).id.equals(id)) {
+                openDetail(items, lib.id, i, false);
+                return true;
+            }
         }
-        v.next.setText(R.string.free_next_soon);
-        v.thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        v.thumb.setImageTintList(null);
-        images.full(v.thumb, nextId, "p:", getResources().getDisplayMetrics().widthPixels);
+        return false;
     }
 
-    /** 预览卡上那行：已暂停 / 下次 HH:mm / 过点等补切。 */
-    private String nextLine(boolean forHome) {
-        if (LibraryStore.slotPaused(this, forHome)) {
-            return getString(R.string.slot_paused_label);
+    /** 展签的规则行：模式 · 间隔 · 作用面（免费态两面同步，PRO 态只报当前这一面）。 */
+    private String ruleLine(boolean forHome) {
+        String base = slotIntervalDisplay(forHome);
+        if (!ProGate.isPro(this)) {
+            return base + " · " + getString(R.string.now_rule_sync);
         }
-        // 事件档没有定时格子，「尚未排定」会让人以为没生效
-        if (LibraryStore.slotLibId(this, forHome) != null && LibraryStore.isEventTrigger(this, forHome)) {
-            return getString(forHome ? R.string.now_next_return : R.string.now_next_screen_off);
+        return base + " · " + getString(forHome ? R.string.now_rule_home_only : R.string.now_rule_lock_only);
+    }
+
+    /** 「下次切换」一行：绝对时间 + 相对时间（相对部分 60% 白）；没排定 / 已暂停 / 事件档只给绝对那半。 */
+    private void bindNextLine(boolean forHome) {
+        if (stageViews == null) {
+            return;
         }
-        long next = TimerScheduler.scopeTrigger(this, forHome);
-        if (next < 0) {
-            return getString(R.string.now_next_none);
+        String abs = "";
+        String rel = null;
+        if (LibraryStore.slotLibId(this, forHome) != null) {
+            if (LibraryStore.slotPaused(this, forHome)) {
+                abs = getString(R.string.slot_paused_label);
+            } else if (LibraryStore.isEventTrigger(this, forHome)) {
+                // 事件档没有定时格子，「尚未排定」会让人以为没生效
+                abs = getString(forHome ? R.string.now_next_return : R.string.now_next_screen_off);
+            } else {
+                long next = TimerScheduler.scopeTrigger(this, forHome);
+                if (next < 0) {
+                    abs = getString(R.string.now_next_none);
+                } else if (next <= System.currentTimeMillis()) {
+                    abs = getString(R.string.now_next_overdue);
+                } else {
+                    abs = getString(R.string.now_next_switch_at, formatClock(next));
+                    rel = getString(R.string.now_next_rel, relativeUntil(next));
+                }
+            }
         }
-        if (next <= System.currentTimeMillis()) {
-            return getString(R.string.now_next_overdue);
+        stageViews.nextAbs.setText(abs);
+        stageViews.nextRel.setText(rel == null ? "" : rel);
+        stageViews.nextRel.setVisibility(rel == null ? View.GONE : View.VISIBLE);
+    }
+
+    /** 距下次切换还有多久：即将切换 / N 分钟 / N 小时 / N 小时 M 分。 */
+    private String relativeUntil(long next) {
+        long seconds = Math.max(0, (next - System.currentTimeMillis()) / 1000);
+        if (seconds < 60) {
+            return getString(R.string.now_next_rel_soon);
         }
-        return getString(R.string.now_next_at, formatClock(next));
+        long minutes = seconds / 60;
+        if (minutes < 60) {
+            return getString(R.string.now_next_rel_minutes, minutes);
+        }
+        long hours = minutes / 60;
+        long rest = minutes % 60;
+        return rest == 0
+                ? getString(R.string.now_next_rel_hours, hours)
+                : getString(R.string.now_next_rel_hours_minutes, hours, rest);
+    }
+
+    private void startStageTicker() {
+        stageTicker.removeCallbacks(stageTick);
+        stageTicker.postDelayed(stageTick, 30_000L);
+    }
+
+    private void stopStageTicker() {
+        stageTicker.removeCallbacks(stageTick);
+    }
+
+    /** 预模糊底：把当前成品图低分辨率解码后按 fitCenter 摆进舞台尺寸（放大即模糊，零实时模糊开销）。 */
+    private void requestStageBlur(String id) {
+        if (stageBackdrop == null) {
+            return;
+        }
+        if (id == null) {
+            stageBlurKey = null;
+            applyStageBackdrop(null);
+            return;
+        }
+        int w = pageNow.getWidth() > 0 ? pageNow.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        int h = pageNow.getHeight() > 0 ? pageNow.getHeight()
+                : getResources().getDisplayMetrics().heightPixels;
+        final String key = id + "#" + imageRevision(id) + "#" + imageClearEpoch + "#" + w + "x" + h;
+        if (key.equals(stageBlurKey)) {
+            return;
+        }
+        stageBlurKey = key;
+        final int stageWidth = w;
+        final int stageHeight = h;
+        new Thread(() -> {
+            Bitmap small = decodeBounded(WallpaperStore.getFullFile(this, id), 48);
+            Bitmap out = small == null ? null : blurToStage(small, stageWidth, stageHeight);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !key.equals(stageBlurKey)) {
+                    return;
+                }
+                applyStageBackdrop(out);
+            });
+        }, "stage-blur").start();
+    }
+
+    /** 与成品图同一套 fitCenter 摆放，玻璃里透出的那一块才和下面那张图对得上。 */
+    private static Bitmap blurToStage(Bitmap small, int width, int height) {
+        Bitmap out = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565);
+        Canvas canvas = new Canvas(out);
+        canvas.drawColor(Color.BLACK);
+        float scale = Math.min(width / (float) small.getWidth(), height / (float) small.getHeight());
+        float dw = small.getWidth() * scale;
+        float dh = small.getHeight() * scale;
+        canvas.drawBitmap(small, null,
+                new RectF((width - dw) / 2f, (height - dh) / 2f, (width + dw) / 2f, (height + dh) / 2f),
+                new Paint(Paint.FILTER_BITMAP_FLAG));
+        return out;
+    }
+
+    private void applyStageBackdrop(Bitmap blur) {
+        if (stageBackdrop == null || stageViews == null) {
+            return;
+        }
+        stageBackdrop.bitmap = blur;
+        stageViews.blur.setImageBitmap(blur);
+        for (StageGlassView glass : stageGlass) {
+            glass.invalidate();
+        }
+    }
+
+    /** 「⋯」：快捷设置与一键设置两项（都是低频动作，不占首页）；菜单往按钮上方弹，不往下压住展签。 */
+    private void showStageMore() {
+        View content = getLayoutInflater().inflate(R.layout.popup_stage_more, null);
+        content.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int width = content.getMeasuredWidth();
+        int height = content.getMeasuredHeight();
+
+        PopupWindow popup = new PopupWindow(content, width, height, true);
+        applyPopupMenuStyle(popup);
+        popup.setOutsideTouchable(true);
+        content.findViewById(R.id.row_quick_set).setOnClickListener(v -> {
+            popup.dismiss();
+            showQuickSetSheet();
+        });
+        content.findViewById(R.id.row_pinned).setOnClickListener(v -> {
+            popup.dismiss();
+            showPinnedSheet();
+        });
+
+        // 先量出菜单尺寸，再按绝对坐标摆：底边贴按钮上沿、右沿贴按钮右沿（点下去当帧就弹，不等布局）
+        int[] pos = new int[2];
+        stageViews.more.getLocationInWindow(pos);
+        int x = Math.max(dp(8), pos[0] + stageViews.more.getWidth() - width);
+        int y = Math.max(dp(8), pos[1] - height);
+        popup.showAtLocation(pageNow, Gravity.TOP | Gravity.LEFT, x, y);
+    }
+
+    /** 菜单的底与海拔取主题 popupMenuStyle 里的值，和应用里别的 PopupMenu 一致。 */
+    private void applyPopupMenuStyle(PopupWindow popup) {
+        TypedArray style = getTheme().obtainStyledAttributes(
+                new int[]{androidx.appcompat.R.attr.popupMenuStyle});
+        int styleRes = style.getResourceId(0, 0);
+        style.recycle();
+        if (styleRes == 0) {
+            popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            return;
+        }
+        TypedArray attrs = getTheme().obtainStyledAttributes(styleRes,
+                new int[]{android.R.attr.popupBackground, android.R.attr.popupElevation});
+        Drawable background = attrs.getDrawable(0);
+        float elevation = attrs.getDimension(1, 0f);
+        attrs.recycle();
+        popup.setBackgroundDrawable(background != null ? background : new ColorDrawable(Color.TRANSPARENT));
+        if (elevation > 0f) {
+            popup.setElevation(elevation);
+        }
+    }
+
+    /** 一键设置面板：整行点按是配置入口，右侧开关是执行键（与通知栏那颗同一件事）。 */
+    private void showPinnedSheet() {
+        if (pinnedSheet != null) {
+            return;
+        }
+        final View content = LayoutInflater.from(this).inflate(R.layout.sheet_pinned, null, false);
+        final BottomSheetDialog sheet = new BottomSheetDialog(this);
+        sheet.setContentView(content);
+        pinnedSheet = sheet;
+        content.findViewById(R.id.row_pinned).setOnClickListener(v -> onPinnedCardTapped());
+        ((MaterialSwitch) content.findViewById(R.id.switch_pinned)).setOnCheckedChangeListener(
+                (b, on) -> onPinnedSwitchToggled(on));
+        sheet.setOnDismissListener(d -> {
+            if (pinnedSheet == sheet) {
+                pinnedSheet = null;
+                actions.setPinnedRoot(null);
+            }
+            refreshCurrentPage();
+        });
+        actions.setPinnedRoot(content);
+        actions.refreshPinnedCard();
+        sheet.show();
     }
 
     /**
@@ -1549,7 +1837,6 @@ public class MainActivity extends AppCompatActivity {
         final boolean paused = !LibraryStore.slotPaused(this, forHome);
         TimerScheduler.setPaused(getApplicationContext(), forHome, paused);
         refreshSlotCards();
-        refreshTimerStatus();
         if (paused) {
             Toast.makeText(this, R.string.slot_paused_toast, Toast.LENGTH_SHORT).show();
         } else {
@@ -1597,14 +1884,12 @@ public class MainActivity extends AppCompatActivity {
         }, "manual-prev").start();
     }
 
-    /** 接管状态：顶栏副标题 + 三步引导 + 设置页那一行（状态全读系统真值）。 */
+    /** 三步引导：引导卡露着时整屏是空白底，不放控制键、展签、「⋯」与切换日志（状态全读系统真值）。 */
     void refreshTakeoverUi() {
+        if (stageViews == null) {
+            return;
+        }
         boolean active = TakeoverManager.isHomeTakenOver(this);
-        MaterialToolbar toolbar = findViewById(R.id.toolbar_now);
-        toolbar.setSubtitle(active ? R.string.takeover_chip_on : R.string.takeover_chip_off);
-        toolbar.setSubtitleTextColor(MaterialColors.getColor(toolbar, active
-                ? androidx.appcompat.R.attr.colorPrimary
-                : com.google.android.material.R.attr.colorOnSurfaceVariant));
         boolean s1 = false;
         for (Integer n : WallpaperStore.libMemberCounts(this).values()) {
             if (n != null && n > 0) {
@@ -1613,52 +1898,58 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         boolean s2 = LibraryStore.slotLibId(this, true) != null;
-        findViewById(R.id.card_guide).setVisibility(s1 && s2 && active ? View.GONE : View.VISIBLE);
-        bindGuideStep(R.id.guide_icon_1, R.id.guide_btn_1, s1);
-        bindGuideStep(R.id.guide_icon_2, R.id.guide_btn_2, s2);
-        bindGuideStep(R.id.guide_icon_3, R.id.guide_btn_3, active);
+        stageGuideVisible = !(s1 && s2 && active);
+        stageViews.guide.setVisibility(stageGuideVisible ? View.VISIBLE : View.GONE);
+        syncStageChrome();
+        if (stageGuideVisible) {
+            bindGuideCard(s1, s2);
+        }
+        bindStage();
         refreshSettings();
     }
 
-    private void bindGuideStep(int iconId, int buttonId, boolean done) {
-        ImageView icon = findViewById(iconId);
-        icon.setImageResource(done ? R.drawable.ic_check_circle : R.drawable.ic_circle_outline);
-        icon.setImageTintList(ColorStateList.valueOf(MaterialColors.getColor(icon, done
-                ? androidx.appcompat.R.attr.colorPrimary : com.google.android.material.R.attr.colorOutline)));
-        findViewById(buttonId).setVisibility(done ? View.INVISIBLE : View.VISIBLE);
+    /** 引导卡：当前步 = 第一个还没做完的步；圆点、标题、说明与按钮文案都跟着这一步走。 */
+    private void bindGuideCard(boolean s1, boolean s2) {
+        int step = !s1 ? 1 : !s2 ? 2 : 3;
+        stageGuideStep = step;
+        View card = stageViews.guide;
+        ((TextView) card.findViewById(R.id.tv_guide_counter))
+                .setText(getString(R.string.guide_step_counter, step));
+        ((TextView) card.findViewById(R.id.tv_guide_title)).setText(
+                step == 1 ? R.string.guide_step1_title : step == 2 ? R.string.guide_step2 : R.string.guide_step3);
+        ((TextView) card.findViewById(R.id.tv_guide_hint)).setText(
+                step == 1 ? R.string.guide_hint_1 : step == 2 ? R.string.guide_hint_2 : R.string.guide_hint_3);
+        ((MaterialButton) card.findViewById(R.id.btn_guide_go))
+                .setText(step == 3 ? R.string.guide_go_enable : R.string.guide_go_choose);
+        int[] dots = {R.id.guide_dot_1, R.id.guide_dot_2, R.id.guide_dot_3};
+        for (int i = 0; i < dots.length; i++) {
+            View dot = card.findViewById(dots[i]);
+            boolean current = i + 1 == step;
+            ViewGroup.LayoutParams lp = dot.getLayoutParams();
+            lp.width = dp(current ? 16 : 6);
+            dot.setLayoutParams(lp);
+            dot.setBackgroundTintList(ColorStateList.valueOf(
+                    getColor(current ? R.color.nav_selected_icon : R.color.m3_outline_variant)));
+        }
+    }
+
+    /** 引导卡那颗主按钮：三步各自去原来的入口（新建库 / 选库 / 开启接管）。 */
+    private void onGuideGo() {
+        if (stageGuideStep == 1) {
+            bottomNav.setSelectedItemId(R.id.nav_gallery);
+            if (LibraryStore.load(this).isEmpty()) {
+                showNewLibDialog();
+            }
+        } else if (stageGuideStep == 2) {
+            showSlotSettingsSheet(true);
+        } else {
+            enableTakeover();
+        }
     }
 
     /** 切换 / 设为桌面之后：在屏那张变了，此刻页预览、格子的「使用中」与详情页那行都要跟上。 */
     void refreshTakeoverStatus() {
         refreshCurrentPage();
-    }
-
-    /** 最近切换里那一行：两面最近一条记录的时间。纯读文件，放后台线程。 */
-    void refreshSwitchLogRow() {
-        final TextView state = findViewById(R.id.tv_switch_log);
-        new Thread(() -> {
-            final Context app = getApplicationContext();
-            final String home = SwitchLog.latestTimeLabel(app, true);
-            final String lock = SwitchLog.latestTimeLabel(app, false);
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-                // 免费态只有一面，不报「桌面 / 锁屏」两个标签
-                if (!ProGate.isPro(this)) {
-                    state.setText(home == null
-                            ? getString(R.string.log_view_empty_row)
-                            : getString(R.string.log_view_latest_free, home));
-                    return;
-                }
-                state.setText(home == null && lock == null
-                        ? getString(R.string.log_view_empty_row)
-                        : getString(R.string.log_view_latest,
-                                home == null ? getString(R.string.log_view_none) : home,
-                                lock == null ? getString(R.string.log_view_none) : lock));
-            });
-        }, "log-row").start();
-        refreshSettings();
     }
 
     // ==================== 快捷设置 ====================
@@ -1976,7 +2267,6 @@ public class MainActivity extends AppCompatActivity {
             LibraryStore.setScopeTriggerMode(this, forHome, checkedId == R.id.btn_trigger_event
                     ? LibraryStore.eventTrigger(forHome) : LibraryStore.TRIGGER_TIMER);
             bindTriggerRows(forHome, tvIntervalLabel, tvInterval, tvTriggerHint);
-            refreshTimerStatus();
             refreshSlotCards();
         });
         View clear = content.findViewById(R.id.btn_slot_clear);
@@ -3382,23 +3672,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void openScopeDetail(boolean forHome) {
-        LibraryStore.Library lib = LibraryStore.slotLib(this, forHome);
-        if (lib == null) {
-            showSlotSettingsSheet(forHome);
-            return;
-        }
-        String id = slotThumbId(lib.id, forHome);
-        List<WallpaperStore.Item> items = WallpaperStore.loadByLib(this, lib.id);
-        for (int i = 0; i < items.size(); i++) {
-            if (items.get(i).id.equals(id)) {
-                openDetail(items, lib.id, i, false);
-                return;
-            }
-        }
-        Toast.makeText(this, R.string.design_no_preview, Toast.LENGTH_SHORT).show();
-    }
-
     String itemActionLibId() {
         return pageDetail.getVisibility() == View.VISIBLE ? detailLibId : currentLibId();
     }
@@ -3434,10 +3707,7 @@ public class MainActivity extends AppCompatActivity {
             exitDetailPreview(false);
         }
         motion.hide(pageDetail);
-        boolean night = (getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
-                .setAppearanceLightStatusBars(!night);
+        syncStageSystemBars();
     }
 
     WallpaperStore.Item detailItem() {
@@ -4187,7 +4457,6 @@ public class MainActivity extends AppCompatActivity {
             WallSwitchService.notifyWallpaperChanged();
         }
         gallery.refreshBadges();
-        refreshTimerStatus();
         refreshSlotCards();
         syncTakeoverAsync();
     }
@@ -4303,7 +4572,6 @@ public class MainActivity extends AppCompatActivity {
                     int seconds = (hourPicker.getValue() * 60 + minutePicker.getValue() * 15) * 60;
                     LibraryStore.setScopeInterval(MainActivity.this, forHome, seconds);
                     tvInterval.setText(slotIntervalDisplay(forHome));
-                    refreshTimerStatus();
                     refreshSlotCards();
                 })
                 .setNegativeButton(R.string.cancel, null)
@@ -4339,8 +4607,6 @@ public class MainActivity extends AppCompatActivity {
                     Toast.makeText(this, R.string.switch_done, Toast.LENGTH_SHORT).show();
                     // 切完锁屏后「桌面/锁屏：WallPaper / 系统」这行会变，立刻刷新，别等下次进应用
                     refreshTakeoverStatus();
-                    // 下次预计时间也被重排了，状态行同步刷新
-                    refreshTimerStatus();
                     // 范围卡片的缩略图 = 该范围在屏那张，切完就该换
                     refreshSlotCards();
                 } else {
@@ -4350,81 +4616,6 @@ public class MainActivity extends AppCompatActivity {
                 }
             });
         }, "manual-switch").start();
-    }
-
-    /**
-     * 定时状态行：桌面/锁屏各一行「上次执行结果 + 下次预计时间」；若已过预计时间仍未见系统执行，
-     * 说明被 Doze/ROM 冻结拦住了（等待调度，点亮屏幕/刷新小组件/打开本应用会自动补切）。
-     * v3.60 起按范围槽位展示：没设库的范围不显示，两个都空显示引导文案。
-     */
-    void refreshTimerStatus() {
-        TextView tv = findViewById(R.id.tv_timer_status);
-        if (tv == null) {
-            return;
-        }
-        // 免费态只有一面，不拼「桌面：/ 锁屏：」两个前缀
-        if (!ProGate.isPro(this)) {
-            tv.setText(LibraryStore.slotLibId(this, true) == null
-                    ? getString(R.string.timer_status_none)
-                    : scopeTimerLine(true));
-            return;
-        }
-        StringBuilder sb = new StringBuilder();
-        for (boolean forHome : new boolean[]{true, false}) {
-            if (LibraryStore.slotLibId(this, forHome) == null) {
-                continue;
-            }
-            if (sb.length() > 0) {
-                sb.append('\n');
-            }
-            sb.append(getString(forHome ? R.string.scope_home : R.string.scope_lock))
-                    .append("：").append(scopeTimerLine(forHome));
-        }
-        if (sb.length() == 0) {
-            tv.setText(R.string.timer_status_none);
-            return;
-        }
-        tv.setText(sb.toString());
-    }
-
-    /** 单个范围的定时状态文案：上次 时间（结果）｜下次预计 时间；过点未执行给补切提示。 */
-    String scopeTimerLine(boolean forHome) {
-        if (LibraryStore.slotPaused(this, forHome)) {
-            // 暂停的那一面没有「下次」：任务已撤，倒计时留着只会骗人
-            return getString(R.string.slot_paused_label);
-        }
-        // 事件档没有定时格子：显示触发方式与上次由它换图的时刻（v3.152 回桌面 / v3.170 灭屏）
-        if (LibraryStore.isEventTrigger(this, forHome)) {
-            long lastEvent = Switcher.lastEventSwitch(this, forHome);
-            if (forHome) {
-                return lastEvent > 0
-                        ? getString(R.string.timer_status_return, formatClock(lastEvent))
-                        : getString(R.string.timer_status_return_never);
-            }
-            return lastEvent > 0
-                    ? getString(R.string.timer_status_screen_off, formatClock(lastEvent))
-                    : getString(R.string.timer_status_screen_off_never);
-        }
-        long next = TimerScheduler.scopeTrigger(this, forHome);
-        long now = System.currentTimeMillis();
-        if (next >= 0 && next <= now) {
-            return getString(R.string.timer_status_overdue,
-                    formatInterval((int) Math.max(60, (now - next) / 1000)));
-        }
-        String result = TimerScheduler.lastResult(this, forHome);
-        String resultText;
-        if (TimerScheduler.RESULT_OK.equals(result)) {
-            resultText = getString(R.string.status_ok);
-        } else if (result == null) {
-            resultText = getString(R.string.status_never);
-        } else {
-            // 失败原因统一走可读文案映射（解码失败/系统未应用/被动态壁纸占用等）
-            resultText = Switcher.errorText(this, result);
-        }
-        long last = TimerScheduler.lastRun(this, forHome);
-        String lastText = last > 0 ? formatClock(last) : getString(R.string.status_never);
-        String nextText = next >= 0 ? formatClock(next) : getString(R.string.status_never);
-        return getString(R.string.timer_status_on, lastText, resultText, nextText);
     }
 
     /** 时间戳 → HH:mm。 */
@@ -4649,6 +4840,7 @@ public class MainActivity extends AppCompatActivity {
 
     void showSwitchLog() {
         log.showSwitchLog();
+        syncStageSystemBars();
     }
 
     void refreshSwitchLogKeepingPosition() {
@@ -4657,6 +4849,7 @@ public class MainActivity extends AppCompatActivity {
 
     void closeSwitchLogPage() {
         log.closeSwitchLogPage();
+        syncStageSystemBars();
     }
 
     void copySwitchLog(String content) {

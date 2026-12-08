@@ -30,8 +30,6 @@
     <string name="design_import_note">MP4 先截取最多 3 秒的实况段，再选择封面和调整取景。确认后才入库，原图会保留。</string>
     <string name="design_import_heading">从哪里添加？</string>
     <string name="design_quick_set_title">快捷设置</string>
-    <string name="design_quick_set_hint">任选一张，直接设为桌面或锁屏</string>
-    <string name="design_quick_set_hint_free">任选一张，直接换上</string>
     <string name="design_quick_set_libs">壁纸库</string>
     <string name="design_quick_set_empty_lib">这个库还没有壁纸</string>
     <string name="design_quick_set_no_lib">还没有壁纸库：先在图库里新建一个</string>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PRO 分面胶囊的图标色：选中段是白底深色图标，未选是压暗的中性白 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true" android:color="@color/now_card_bg" />
+    <item android:color="@color/image_ink_dim" />
+</selector>
