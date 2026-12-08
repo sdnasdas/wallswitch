@@ -629,11 +629,6 @@ public class WallpaperStore {
 
     /** 确认导入：保存成品图与缩略图、按所属壁纸库追加元数据，并把收件箱那份原图搬进 originals/。 */
     public static Item confirmImport(Context context, String inboxId, Bitmap edited, String libId) throws Exception {
-        return confirmImport(context, inboxId, edited, libId, null, null);
-    }
-
-    static Item confirmImport(Context context, String inboxId, Bitmap edited, String libId,
-                              String sourceTitle, String sourceUrl) throws Exception {
         Bitmap bitmap = edited;
         if (bitmap == null) {
             File sourceFile = getInboxFile(context, inboxId);
@@ -652,11 +647,6 @@ public class WallpaperStore {
         item.id = id;
         item.joinLib(libId);
         item.importedAt = System.currentTimeMillis();
-        if (sourceUrl != null && WallpaperDownload.isHttps(sourceUrl)) {
-            item.link = sourceUrl;
-            item.credit = sourceTitle == null || sourceTitle.trim().isEmpty()
-                    ? Uri.parse(sourceUrl).getHost() : sourceTitle;
-        }
         if (bright >= 0) {
             item.bright = bright;
         }

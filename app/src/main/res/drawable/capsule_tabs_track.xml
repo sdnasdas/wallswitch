@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 胶囊分段菜单的轨道：整条圆角底、无描边。半径写超大值，由画布按半高夹住，两项三项都是胶囊。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="?attr/colorSurfaceContainerHighest" />
+    <corners android:radius="999dp" />
+</shape>

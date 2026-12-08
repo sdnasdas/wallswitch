@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 胶囊分段菜单每一格的底色：选中是蓝色圆角滑块（与胶囊底栏选中同一个蓝），没选中透明。
+     半径写超大值，由画布按半高夹住，所以 44dp / 48dp 的格子都是同一颗胶囊。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/nav_selected_icon" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/transparent" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+</selector>

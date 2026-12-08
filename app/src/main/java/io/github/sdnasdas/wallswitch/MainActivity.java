@@ -90,7 +90,6 @@ import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
@@ -1940,7 +1939,7 @@ public class MainActivity extends AppCompatActivity {
         bindTimeLibRow(content, forHome);
         content.findViewById(R.id.row_time_lib).setOnClickListener(
                 v -> showTimeLibSheet(forHome, content));
-        MaterialButtonToggleGroup mode = content.findViewById(R.id.toggle_mode);
+        CapsuleTabsView mode = content.findViewById(R.id.toggle_mode);
         mode.check(LibraryStore.MODE_RANDOM.equals(LibraryStore.scopeMode(this, forHome))
                 ? R.id.btn_mode_random : R.id.btn_mode_order);
         // 先 check 再挂监听，程序化 check 不触发写回；模式只影响副标题，不必重排定时
@@ -1965,9 +1964,9 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         // 触发方式（v3.170 从设置页挪进来）：右边那颗按面填字，先 check 再挂监听
-        ((Button) content.findViewById(R.id.btn_trigger_event)).setText(forHome
+        ((TextView) content.findViewById(R.id.btn_trigger_event)).setText(forHome
                 ? R.string.trigger_short_return : R.string.trigger_short_screen_off);
-        MaterialButtonToggleGroup trigger = content.findViewById(R.id.toggle_trigger);
+        CapsuleTabsView trigger = content.findViewById(R.id.toggle_trigger);
         trigger.check(LibraryStore.isEventTrigger(this, forHome)
                 ? R.id.btn_trigger_event : R.id.btn_trigger_timer);
         trigger.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
@@ -3279,7 +3278,7 @@ public class MainActivity extends AppCompatActivity {
                 scope.setEnabled(!organizeMode);
                 scope.setAlpha(organizeMode ? 0.38f : 1f);
             }
-            MaterialButtonToggleGroup filters = v.findViewById(R.id.wallpaper_filters);
+            CapsuleTabsView filters = v.findViewById(R.id.wallpaper_filters);
             filters.clearOnButtonCheckedListeners();
             filters.check(wallpaperFilter == 1 ? R.id.filter_live
                     : wallpaperFilter == 2 ? R.id.filter_static : R.id.filter_all);
@@ -3361,17 +3360,6 @@ public class MainActivity extends AppCompatActivity {
             WallpaperStore.Item item = detailItem();
             if (item != null && !settingWallpaper) {
                 showSetWallpaperDialog(item);
-            }
-        });
-        findViewById(R.id.tv_detail_credit).setOnClickListener(v -> {
-            WallpaperStore.Item item = detailItem();
-            if (item == null || !WallpaperDownload.isHttps(item.link)) {
-                return;
-            }
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(item.link)));
-            } catch (Exception e) {
-                Toast.makeText(this, R.string.source_link_failed, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -3528,14 +3516,6 @@ public class MainActivity extends AppCompatActivity {
         MenuItem unlink = detailToolbar.getMenu().findItem(R.id.action_detail_unlink);
         if (unlink != null) {
             unlink.setVisible(!fromAll);
-        }
-        TextView credit = findViewById(R.id.tv_detail_credit);
-        if (item.credit == null) {
-            credit.setVisibility(View.GONE);
-        } else {
-            credit.setText(!WallpaperDownload.isHttps(item.link) ? item.credit
-                    : getString(R.string.source_credit_with_link, item.credit));
-            credit.setVisibility(View.VISIBLE);
         }
         refreshLiveMenu();
     }

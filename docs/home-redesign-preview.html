@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WallSwitch 首页改版提案 · 舞台</title>
+<style>
+/* ============================================================
+   方向：舞台
+   首页打开就是「你的桌面」：整屏等比呈现当前壁纸，控件全部浮在图上。
+   铁律：任何展示壁纸的容器，比例必须等于图片比例（或 centerCrop），绝不拉伸。
+   颜色沿用仓库现有 token，不新增色值；数字统一等宽。
+   ============================================================ */
+:root{
+  --page:#F2F2F2;--card:#FFFFFF;
+  --ink:#000000;--ink-2:rgba(0,0,0,.62);--ink-3:rgba(0,0,0,.38);
+  --line:rgba(0,0,0,.10);--line-2:#DCDCDC;
+  --accent:#2F6BEB;
+  --pill:rgba(0,0,0,.05);
+  --shadow:0 28px 60px -24px rgba(0,0,0,.38),0 2px 6px rgba(0,0,0,.06);
+  --font:"HarmonyOS Sans SC","MiSans","PingFang SC","Noto Sans SC","Source Han Sans SC","Microsoft YaHei",system-ui,sans-serif;
+}
+[data-theme="dark"]{
+  --page:#141414;--card:#1E1E1E;
+  --ink:#FFFFFF;--ink-2:rgba(255,255,255,.66);--ink-3:rgba(255,255,255,.40);
+  --line:rgba(255,255,255,.10);--line-2:#3A3A3A;
+  --pill:rgba(255,255,255,.07);
+  --shadow:0 28px 60px -24px rgba(0,0,0,.75),0 2px 6px rgba(0,0,0,.4);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.5;
+  -webkit-font-smoothing:antialiased;transition:background .25s ease,color .25s ease}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum";letter-spacing:-.01em}
+
+.head{max-width:1640px;margin:0 auto;padding:40px 28px 4px}
+.head h1{font-size:26px;font-weight:500}
+.head .sub{margin-top:8px;color:var(--ink-2);max-width:80ch}
+.head .sub b{font-weight:500;color:var(--ink)}
+.bar{display:flex;gap:8px;align-items:center;margin-top:20px;flex-wrap:wrap}
+.chip{border:1px solid var(--line-2);background:transparent;color:var(--ink);font:inherit;font-size:13px;
+  padding:7px 14px;border-radius:999px;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.cap{font-size:12px;color:var(--ink-3);margin-top:10px}
+
+.sec{max-width:1640px;margin:0 auto;padding:36px 28px 0}
+.phones{display:flex;gap:22px;flex-wrap:wrap}
+.pwrap{display:flex;flex-direction:column;gap:10px}
+.plabel{font-size:12px;color:var(--ink-2);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.plabel b{font-size:13px;font-weight:500;color:var(--ink)}
+.plabel .free{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line-2);color:var(--ink-2)}
+.plabel .pro{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--accent);color:#fff}
+
+/* ---------- 手机：整屏就是壁纸 ---------- */
+.phone{width:360px;height:760px;flex:none;border-radius:38px;overflow:hidden;background:#0B0B0C;
+  position:relative;box-shadow:var(--shadow);border:1px solid var(--line)}
+.stage{position:absolute;inset:0}
+.stage .ph{position:absolute;inset:0}
+.veil-t{position:absolute;left:0;right:0;top:0;height:120px;background:linear-gradient(180deg,rgba(0,0,0,.6),rgba(0,0,0,0))}
+.veil-b{position:absolute;left:0;right:0;bottom:0;height:330px;background:linear-gradient(0deg,rgba(0,0,0,.88),rgba(0,0,0,.5) 45%,rgba(0,0,0,0))}
+.sb{position:absolute;left:0;right:0;top:0;height:34px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 18px;font-size:12px;font-weight:500;color:#fff}
+.sb .r{display:flex;gap:5px;align-items:center}
+.sb i{display:block;width:14px;height:9px;border-radius:2px;background:currentColor;opacity:.75}
+.sb i.b{width:9px;height:9px;border-radius:50%}
+.navpill{position:absolute;left:50%;bottom:7px;width:112px;height:4px;margin-left:-56px;border-radius:99px;
+  background:#fff;opacity:.5}
+
+/* ---------- 顶部浮层 ---------- */
+.top{position:absolute;left:12px;right:6px;top:34px;display:flex;align-items:center;gap:6px;height:48px}
+.face{display:flex;align-items:center;gap:4px;height:34px;padding:0 11px;border-radius:999px;
+  background:rgba(0,0,0,.42);color:#fff;backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.16)}
+.face svg{width:16px;height:16px}
+.seg{display:flex;gap:3px;padding:3px;border-radius:999px;background:rgba(0,0,0,.42);backdrop-filter:blur(12px);
+  border:1px solid rgba(255,255,255,.16)}
+.seg span{width:38px;height:30px;display:grid;place-items:center;border-radius:999px;color:rgba(255,255,255,.78)}
+.seg svg{width:17px;height:17px}
+.seg span.on{background:rgba(255,255,255,.92);color:#111}
+.top .sp{flex:1}
+.hbtn{width:48px;height:48px;display:grid;place-items:center;color:#fff}
+.hbtn span{width:36px;height:36px;border-radius:999px;background:rgba(0,0,0,.34);display:grid;place-items:center;
+  backdrop-filter:blur(12px)}
+.hbtn svg{width:19px;height:19px}
+
+/* ---------- 展签：库名 + 规则 ---------- */
+.lab{position:absolute;left:16px;right:16px;bottom:124px;color:#fff}
+.lab .librow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+.lab .lib{font-size:24px;font-weight:500;letter-spacing:.01em;line-height:1.2}
+.lab .rule{font-size:12px;color:rgba(255,255,255,.82);margin-top:3px}
+.lab .rule .go{opacity:.6;margin-left:3px}
+.lab .live{flex:none;height:36px;padding:0 13px 0 10px;border-radius:999px;
+  background:rgba(0,0,0,.42);color:#fff;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;
+  backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.2)}
+.lab .live svg{width:16px;height:16px}
+
+/* ---------- 底部浮层：下次切换 + 传输条 + 底栏 ---------- */
+.stack{position:absolute;left:16px;right:16px;bottom:14px}
+.nextline{display:flex;align-items:baseline;gap:6px;color:rgba(255,255,255,.82);font-size:13px}
+.nextline b{color:#fff;font-weight:500;font-size:14px}
+.nextline .rel{color:rgba(255,255,255,.6)}
+.ctl{display:flex;align-items:center;gap:24px;color:#fff}
+.ctl span{display:grid;place-items:center}
+.ctl svg{width:20px;height:20px}
+.ctl .pz svg{width:30px;height:30px}
+.ctl .more{margin-left:auto;width:36px;height:36px;border-radius:999px;background:rgba(0,0,0,.34)}
+.ctl .more svg{width:19px;height:19px}
+.bn{height:64px;margin-top:10px;border-radius:999px;background:rgba(18,18,18,.52);border:1px solid rgba(255,255,255,.16);
+  backdrop-filter:blur(16px);display:flex;align-items:center;padding:4px}
+.bn .it{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;color:rgba(255,255,255,.6);
+  font-size:11px;font-weight:500}
+.bn .it svg{width:22px;height:22px}
+.bn .it.on{color:#fff}
+
+/* ---------- 引导态 ---------- */
+.blank{position:absolute;inset:0;background:linear-gradient(160deg,#3C3C3C,#171717)}
+.gd{position:absolute;left:16px;right:16px;bottom:94px;background:var(--card);border-radius:16px;padding:14px 16px;
+  box-shadow:0 14px 30px -16px rgba(0,0,0,.6)}
+.gd .s{font-size:12px;color:var(--ink-3)}
+.gd .dots{display:flex;gap:5px;margin-top:6px}
+.gd .dots b{width:6px;height:6px;border-radius:99px;background:var(--line-2)}
+.gd .dots b.cur{width:16px;background:var(--accent)}
+.gd .t{font-size:15px;font-weight:500;margin-top:10px}
+.gd .b{display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:10px}
+.gd .b span{font-size:12px;color:var(--ink-2)}
+.gd .b em{font-style:normal;flex:none;background:var(--accent);color:#fff;font-size:13px;font-weight:500;
+  height:36px;padding:0 16px;border-radius:999px;display:grid;place-items:center}
+
+/* ---------- 注解 ---------- */
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;margin-top:26px}
+.note{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.note h3{font-size:14px;font-weight:500;display:flex;gap:8px;align-items:baseline}
+.note h3 .idx{color:var(--ink-3);font-size:12px}
+.note .kv{display:grid;grid-template-columns:44px 1fr;gap:4px 10px;margin-top:8px;font-size:13px}
+.note .kv dt{color:var(--ink-3);font-size:12px;padding-top:1px}
+.note .kv dd{color:var(--ink-2)}
+.note .kv dd b{color:var(--ink);font-weight:500}
+.cost{display:inline-block;margin-top:8px;font-size:11px;padding:2px 8px;border-radius:999px;
+  border:1px solid var(--line-2);color:var(--ink-2)}
+.cost.mid{border-color:var(--accent);color:var(--accent)}
+.flag{margin-top:8px;font-size:12px;color:var(--ink);background:var(--pill);border-radius:10px;padding:8px 10px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:var(--pill);
+  padding:1px 5px;border-radius:5px;color:var(--ink-2)}
+
+.foot{max-width:1640px;margin:0 auto;padding:34px 28px 72px}
+.foot h3{font-size:15px;font-weight:500;margin-bottom:10px}
+.foot ol{padding-left:20px;color:var(--ink-2);font-size:13px}
+.foot li{margin:6px 0}
+.foot li b{color:var(--ink);font-weight:500}
+.caveat{margin-top:16px;font-size:12px;color:var(--ink-3);line-height:1.7}
+
+/* ---------- 占位「照片」 ---------- */
+.ph1{background:linear-gradient(165deg,#1E2A4A 0%,#3D5A80 34%,#E0A98B 68%,#F6D8B4 100%)}
+.ph3{background:linear-gradient(200deg,#0A1128 0%,#1B2A4A 40%,#3A5A8C 72%,#8FB8DE 100%)}
+.ph{position:relative}
+.ph::after{content:"";position:absolute;inset:0;opacity:.22;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <g id="i-history"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 5v4h4"/><path d="M12 8v4.4l2.8 1.6"/></g>
+  <g id="i-more"><circle cx="12" cy="5.5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="18.5" r="1.4"/></g>
+  <g id="i-gear"><path d="M19.4 13.2a7.4 7.4 0 0 0 0-2.4l2-1.6-2-3.4-2.3 1a7.4 7.4 0 0 0-2-1.2L14.6 3H9.4L9 5.6a7.4 7.4 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.3-1a7.4 7.4 0 0 0 2 1.2l.4 2.6h5.2l.4-2.6a7.4 7.4 0 0 0 2-1.2l2.3 1 2-3.4z"/><circle cx="12" cy="12" r="3"/></g>
+  <g id="i-home"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10v9.5h11V10"/></g>
+  <g id="i-lock"><rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></g>
+  <g id="i-live"><circle cx="12" cy="12" r="3.2"/><path d="M6.2 6.2a8 8 0 0 0 0 11.6M17.8 6.2a8 8 0 0 1 0 11.6"/></g>
+  <g id="i-bolt"><path d="M13 3 5 13.5h5.5L10 21l8-10.5h-5.5z"/></g>
+  <g id="i-pause"><path d="M8.5 5.5v13M15.5 5.5v13"/></g>
+  <g id="i-prev"><path d="M18 5.5v13L8.5 12z"/><path d="M6 5.5v13"/></g>
+  <g id="i-next"><path d="M6 5.5v13L15.5 12z"/><path d="M18 5.5v13"/></g>
+  <g id="i-grid"><rect x="4" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4"/></g>
+  <g id="i-rank"><path d="M6 20V11M12 20V5M18 20v-6"/></g>
+  <g id="i-ws"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M3.5 9.5h17"/></g>
+</defs></svg>
+
+<header class="head">
+  <h1>WallSwitch 首页改版提案 · 舞台</h1>
+  <p class="sub">
+    首页打开就是<b>「你的桌面」</b>：整屏等比呈现当前壁纸，零裁切零变形，控件全部浮在图上。
+    只保留三件事——<b>现在是什么</b>、<b>下次什么时候换</b>、<b>我要不要手动干预</b>。
+    浮层全部走<b>液态玻璃</b>（底层模糊透出壁纸 + 半透明叠加 + 顶部细高光）；<b>蓝色只留给当前屏的主动作</b>，按钮统一胶囊。
+  </p>
+  <div class="bar">
+    <button class="chip" id="t-light" aria-pressed="true">浅色</button>
+    <button class="chip" id="t-dark" aria-pressed="false">深色</button>
+    <span style="font-size:12px;color:var(--ink-3)">地址栏加 <code>#dark</code> 可直接打开深色版</span>
+  </div>
+  <p class="cap">三台手机：免费态 / PRO 分面态 / 首次引导态。图片按成品图比例（约 9:19.5）等比呈现，未新增色值。</p>
+</header>
+
+<section class="sec">
+  <div class="phones">
+
+    <!-- ===== 1 · 免费态 ===== -->
+    <div class="pwrap">
+      <div class="phone">
+        <div class="stage"><div class="ph ph1"></div><div class="veil-t"></div><div class="veil-b"></div></div>
+        <div class="sb"><span class="num">21:43</span><span class="r"><i class="b"></i><i></i><i style="width:18px"></i></span></div>
+        <div class="top">
+          <span class="face">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-home"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-lock"/></svg>
+          </span>
+          <span class="sp"></span>
+          <span class="hbtn"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-history"/></svg></span></span>
+        </div>
+        <div class="lab">
+          <div class="ctl">
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-prev"/></svg></span>
+            <span class="pz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-pause"/></svg></span>
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-next"/></svg></span>
+            <span class="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-more"/></svg></span>
+          </div>
+          <div class="librow">
+            <div class="lib">山景</div>
+            <span class="live"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-live"/></svg>实况</span>
+          </div>
+          <div class="rule">顺序 · 每 30 分钟 · 桌面与锁屏同步<span class="go">›</span></div>
+        </div>
+        <div class="stack">
+          <div class="nextline">下次切换 <b class="num">21:45</b><span class="rel">还有 2 分钟</span></div>
+          <div class="bn">
+            <span class="it on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-ws"/></svg>此刻</span>
+            <span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-grid"/></svg>图库</span>
+            <span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-rank"/></svg>排行</span>
+            <span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-gear"/></svg>设置</span>
+          </div>
+        </div>
+        <div class="navpill"></div>
+      </div>
+      <div class="plabel"><b>免费态</b><span class="free">默认</span><span>左上角固定桌面 + 锁屏两个图标，不可切</span></div>
+    </div>
+
+    <!-- ===== 2 · PRO 分面态 ===== -->
+    <div class="pwrap">
+      <div class="phone">
+        <div class="stage"><div class="ph ph3"></div><div class="veil-t"></div><div class="veil-b"></div></div>
+        <div class="sb"><span class="num">21:43</span><span class="r"><i class="b"></i><i></i><i style="width:18px"></i></span></div>
+        <div class="top">
+          <span class="seg"><span class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-home"/></svg></span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-lock"/></svg></span></span>
+          <span class="sp"></span>
+          <span class="hbtn"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-history"/></svg></span></span>
+        </div>
+        <div class="lab">
+          <div class="ctl">
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-prev"/></svg></span>
+            <span class="pz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-pause"/></svg></span>
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-next"/></svg></span>
+            <span class="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-more"/></svg></span>
+          </div>
+          <div class="librow">
+            <div class="lib">城市夜景</div>
+          </div>
+          <div class="rule">随机 · 每 2 小时 · 仅桌面<span class="go">›</span></div>
+        </div>
+        <div class="stack">
+          <div class="nextline">下次切换 <b class="num">23:43</b><span class="rel">还有 2 小时</span></div>
+          <div class="bn">
+            <span class="it on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-ws"/></svg>此刻</span>
+            <span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-grid"/></svg>图库</span>
+            <span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-rank"/></svg>排行</span>
+            <span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-gear"/></svg>设置</span>
+          </div>
+        </div>
+        <div class="navpill"></div>
+      </div>
+      <div class="plabel"><b>PRO 态</b><span class="pro">买断</span><span>左上角换成可切换的图标胶囊</span></div>
+    </div>
+
+    <!-- ===== 3 · 首次引导态 ===== -->
+    <div class="pwrap">
+      <div class="phone">
+        <div class="stage"><div class="blank"></div><div class="veil-t"></div><div class="veil-b"></div></div>
+        <div class="sb"><span class="num">21:43</span><span class="r"><i class="b"></i><i></i><i style="width:18px"></i></span></div>
+        <div class="top">
+          <span class="face">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-home"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-lock"/></svg>
+          </span>
+          <span class="sp"></span>
+        </div>
+        <div class="gd">
+          <div class="s num">第 1 步 / 共 3 步</div>
+          <div class="dots"><b class="cur"></b><b></b><b></b></div>
+          <div class="t">先选一个壁纸库</div>
+          <div class="b"><span>选好后会按间隔自动轮换</span><em>去选择</em></div>
+        </div>
+        <div class="stack">
+          <div class="bn">
+            <span class="it on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-ws"/></svg>此刻</span>
+            <span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-grid"/></svg>图库</span>
+            <span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-rank"/></svg>排行</span>
+            <span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#i-gear"/></svg>设置</span>
+          </div>
+        </div>
+        <div class="navpill"></div>
+      </div>
+      <div class="plabel"><b>首次引导态</b><span>引导卡浮在空白底上，还没有库所以不放控制键</span></div>
+    </div>
+
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3><span class="idx">01</span>整屏等比：零裁切、零变形</h3>
+      <dl class="kv">
+        <dt>现状</dt><dd>两张约 158dp 宽的窄卡并排，卡内塞了库名、规则、三颗控制键、下次时间。</dd>
+        <dt>提案</dt><dd>hero 高度按<b>成品图比例</b>（约 9:19.5）撑满整屏，图片不裁不拉；控件全部浮在图上，底部用渐变遮罩 + 毛玻璃承托。</dd>
+      </dl>
+      <div class="flag">图片纪律：任何展示成品图的容器，比例必须等于图片比例；比例对不上时只能用 <code>centerCrop</code>，<b>绝不允许拉伸</b>。</div>
+      <span class="cost mid">成本：中 · 拆 item_now_scope.xml，新建全屏浮层布局</span>
+    </div>
+    <div class="note">
+      <h3><span class="idx">02</span>三颗控制键：裸图标 + 中心放大</h3>
+      <dl class="kv">
+        <dt>问题</dt><dd>两颗裸图标各占一半宽、暂停是唯一带底的圆——两种形状撒满整行，像三个随机散点。</dd>
+        <dt>提案</dt><dd>三颗都<b>不要底</b>，紧凑成组（间距 24dp），中心键图标放大到 30px 建立主次；左缘与库名对齐，位置在库名上方、直接盖在壁纸上。全部中性白，不用蓝色。</dd>
+      </dl>
+      <div class="flag">这是 6 版对比里的 B 版（iOS 锁屏媒体控件的做法）。代价是「可点」暗示弱，落地时三颗键各留 48dp 热区（视觉只有 20–30px）。</div>
+      <span class="cost">成本：低</span>
+    </div>
+    <div class="note">
+      <h3><span class="idx">03</span>只留「下次切换」一行</h3>
+      <dl class="kv">
+        <dt>现状</dt><dd>下次时间在每张卡最底部，是全卡最弱的一行；预告与预览功能在首页占了一整块。</dd>
+        <dt>提案</dt><dd>首页只留一行「下次切换 21:45」，放在传输条上方。<b>预告缩略图与预览整块删除</b>，时段规则留在设置页，首页不复述。</dd>
+      </dl>
+      <span class="cost">成本：低 · 反而省掉了「算下一张候选」的活</span>
+    </div>
+    <div class="note">
+      <h3><span class="idx">04</span>「⋯」下移到控制键行，收纳快捷设置与一键设置</h3>
+      <dl class="kv">
+        <dt>现状</dt><dd>快捷设置、一键设置各占首页一张卡；一键设置还带一个执行开关和「当前钉的是哪张」的状态行。</dd>
+        <dt>提案</dt><dd>顶栏只留切换日志；<b>「⋯」从右上角下移到控制键那一行的最右方</b>，菜单里放<b>快捷设置</b>与<b>一键设置</b>。原顶栏那颗闪电图标删除。「⋯」沿用顶栏图标的 36dp 圆形深色底，和另外三颗裸图标区分开。</dd>
+      </dl>
+      <div class="flag">这两项都是低频动作（挑一张应用 / 把某张钉到桌面+锁屏），放进菜单不占首页；代价是「一键设置」的执行与状态不再一眼可见，需要点开菜单才看得到。</div>
+      <span class="cost">成本：低</span>
+    </div>
+    <div class="note">
+      <h3><span class="idx">05</span>液态玻璃现在才真正成立</h3>
+      <dl class="kv">
+        <dt>现状</dt><dd>胶囊菜单的玻璃质感在纯色底上立不住，只能靠半透明叠色硬凑。</dd>
+        <dt>提案</dt><dd>底层是用户自己的壁纸，模糊后透出，玻璃才成立：模糊底 + 半透明叠加 + 顶部 1px 高光。</dd>
+      </dl>
+      <div class="flag">实现上首页背景是已知的（就是当前成品图），可<b>预渲染一张低分辨率模糊图当底</b>，控件叠半透明层即可——零实时模糊开销，API 26 也能用；需要真正透出原图时再上 <code>RenderEffect</code>（API 31+）。</div>
+      <span class="cost">成本：低（预模糊） / 中（实时模糊）</span>
+    </div>
+    <div class="note">
+      <h3><span class="idx">06</span>首页不用蓝色</h3>
+      <dl class="kv">
+        <dt>问题</dt><dd>饱和蓝块压在照片上抢图。</dd>
+        <dt>提案</dt><dd>首页全部控件走中性白：控制键透明 / 20% 白浅底，顶栏与底栏玻璃胶囊。PRO 的分面切换用左上角图标胶囊表达：免费态两个并排图标不可切，PRO 态换成可切换胶囊，选中段白底深色图标。</dd>
+      </dl>
+      <div class="flag">蓝色只留给白底卡片上的主按钮（引导卡的「去选择」）与纯色底胶囊的选中滑块——纯色底上蓝色是必要的选中信号。</div>
+      <span class="cost">成本：低</span>
+    </div>
+    <div class="note">
+      <h3><span class="idx">07</span>切换配置的入口必须补上</h3>
+      <dl class="kv">
+        <dt>现状</dt><dd>每面卡片右上角的齿轮键、以及长按卡身 / 预览区 / 库名，都打开「切换配置」面板（选库 + 按时段换库）。</dd>
+        <dt>缺口</dt><dd>整屏化后卡片右上角齿轮没了，长按整屏壁纸又太隐蔽——<b>改版稿里目前没有任何入口能打开切换配置</b>。</dd>
+        <dt>提案</dt><dd>把<b>规则那行文字</b>做成入口：点「顺序 · 每 30 分钟 · 桌面与锁屏同步」打开配置，行尾加一枚 › 提示可点；「⋯」菜单里再放一项兜底；整屏长按保留给老用户。</dd>
+      </dl>
+      <span class="cost">成本：低</span>
+    </div>
+  </div>
+</section>
+
+<footer class="foot">
+  <h3>需要你拍板的三件事</h3>
+  <ol>
+    <li><b>首页已无蓝色</b>（已定）：暂停键用 20% 白浅底。若实机想强调主动作，可给暂停键加回蓝色，或改成白底深色图标。</li>
+    <li><b>「下次切换」带相对时间</b>（已定）：绝对时间 + 「还有 2 分钟」并行显示，相对部分降到 60% 白。跳字只影响相对那半，宽度按最长文案预留。</li>
+    <li><b>「⋯」菜单内容</b>（已定）：快捷设置 + 一键设置。顶栏闪电图标已删。</li>
+  </ol>
+  <p class="caveat">
+    说明：这是方向稿，不是像素级承诺。渐变「照片」是占位；实况在真机上由 GL 引擎渲染，稿里只画了入口键；
+    毛玻璃在 Android 侧不保证 1:1。颜色取自 <code>values/colors.xml</code> 与 <code>values-night/colors.xml</code>，未新增色值。
+    时间与库名为示意数据。手机外框 360×760 与 9:19.5 相差约 2.5%，真机按实际屏幕比例取整即可。
+  </p>
+</footer>
+
+<script>
+(function(){
+  var root=document.documentElement,l=document.getElementById('t-light'),d=document.getElementById('t-dark');
+  function set(t){root.setAttribute('data-theme',t);l.setAttribute('aria-pressed',t==='light');d.setAttribute('aria-pressed',t==='dark')}
+  l.addEventListener('click',function(){set('light')});
+  d.addEventListener('click',function(){set('dark')});
+  if(location.hash==='#dark'){set('dark')}else if(location.hash==='#light'){set('light')}
+})();
+</script>
+</body>
+</html>

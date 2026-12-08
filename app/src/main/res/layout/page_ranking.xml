@@ -15,33 +15,32 @@
         app:title="@string/rank_page_title"
         app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
 
-    <com.google.android.material.button.MaterialButtonToggleGroup
+    <io.github.sdnasdas.wallswitch.CapsuleTabsView
         android:id="@+id/rank_scope_toggle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
         android:layout_marginTop="8dp"
         android:layout_marginEnd="16dp"
-        app:checkedButton="@id/rank_scope_home"
-        app:selectionRequired="true"
-        app:singleSelection="true">
+        android:background="@drawable/capsule_tabs_track"
+        android:padding="4dp">
 
-        <com.google.android.material.button.MaterialButton
+        <TextView
             android:id="@+id/rank_scope_home"
-            style="@style/Widget.Ws.SegmentButton"
+            style="@style/Widget.Ws.CapsuleTab"
             android:layout_width="0dp"
             android:layout_height="44dp"
             android:layout_weight="1"
             android:text="@string/log_tab_home" />
 
-        <com.google.android.material.button.MaterialButton
+        <TextView
             android:id="@+id/rank_scope_lock"
-            style="@style/Widget.Ws.SegmentButton"
+            style="@style/Widget.Ws.CapsuleTab"
             android:layout_width="0dp"
             android:layout_height="44dp"
             android:layout_weight="1"
             android:text="@string/log_tab_lock" />
-    </com.google.android.material.button.MaterialButtonToggleGroup>
+    </io.github.sdnasdas.wallswitch.CapsuleTabsView>
 
     <TextView
         android:id="@+id/rank_summary"
@@ -62,7 +61,7 @@
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recycler_rank"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="match_parent"
             android:clipToPadding="false"
             android:overScrollMode="never"
             android:paddingStart="16dp"

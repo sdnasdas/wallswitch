@@ -13,7 +13,6 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
 
@@ -35,7 +34,7 @@ final class RankingController {
     private static final int ROW = 1;
 
     private final MainActivity a;
-    private MaterialButtonToggleGroup scopeToggle;
+    private CapsuleTabsView scopeToggle;
     private TextView summary;
     private TextView empty;
     private RecyclerView recycler;

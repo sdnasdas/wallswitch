@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WallSwitch 首页控制键 · 6 版对比</title>
+<style>
+:root{
+  --page:#F2F2F2;--card:#FFFFFF;--ink:#000;--ink-2:rgba(0,0,0,.62);--ink-3:rgba(0,0,0,.38);
+  --line:rgba(0,0,0,.10);--line-2:#DCDCDC;--accent:#2F6BEB;
+  --font:"HarmonyOS Sans SC","MiSans","PingFang SC","Noto Sans SC","Source Han Sans SC","Microsoft YaHei",system-ui,sans-serif;
+}
+[data-theme="dark"]{--page:#141414;--card:#1E1E1E;--ink:#FFF;--ink-2:rgba(255,255,255,.66);--ink-3:rgba(255,255,255,.40);
+  --line:rgba(255,255,255,.10);--line-2:#3A3A3A}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.head{max-width:1640px;margin:0 auto;padding:36px 28px 0}
+.head h1{font-size:24px;font-weight:500}
+.head p{margin-top:8px;color:var(--ink-2);max-width:78ch}
+.head p b{color:var(--ink);font-weight:500}
+.bar{display:flex;gap:8px;align-items:center;margin-top:16px}
+.chip{border:1px solid var(--line-2);background:transparent;color:var(--ink);font:inherit;font-size:13px;padding:7px 14px;border-radius:999px;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.grid{max-width:1640px;margin:0 auto;padding:26px 28px 72px;display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.card h2{font-size:14px;font-weight:500;display:flex;gap:8px;align-items:baseline}
+.card h2 .n{color:var(--ink-3);font-size:12px}
+.card .d{font-size:12px;color:var(--ink-2);margin-top:4px}
+.card .d b{color:var(--ink);font-weight:500}
+
+/* 语境条：亮暖色壁纸（最难读的底） */
+.ctx{position:relative;height:196px;margin-top:12px;border-radius:14px;overflow:hidden}
+.ctx .bg{position:absolute;inset:0;background:linear-gradient(165deg,#1E2A4A 0%,#3D5A80 34%,#E0A98B 68%,#F6D8B4 100%)}
+.ctx .veil{position:absolute;left:0;right:0;bottom:0;height:150px;background:linear-gradient(0deg,rgba(0,0,0,.86),rgba(0,0,0,.45) 55%,rgba(0,0,0,0))}
+.ctx .in{position:absolute;left:16px;right:16px;bottom:14px;color:#fff}
+.ctx .lib{font-size:20px;font-weight:500;line-height:1.2;margin-top:10px}
+.ctx .rule{font-size:11px;color:rgba(255,255,255,.8);margin-top:2px}
+
+/* A 统一玻璃圆 */
+.v-a{display:flex;align-items:center;gap:10px}
+.v-a .k{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:#fff;
+  background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.2)}
+.v-a .k svg{width:21px;height:21px}
+.v-a .k.pz{background:rgba(255,255,255,.94);color:#141414;border-color:transparent}
+.v-a .k.pz svg{width:22px;height:22px}
+
+/* B 裸图标 + 中心放大 */
+.v-b{display:flex;align-items:center;gap:24px;color:#fff}
+.v-b span{display:grid;place-items:center}
+.v-b svg{width:20px;height:20px}
+.v-b .pz svg{width:30px;height:30px}
+
+/* C 胶囊分段 */
+.v-c{display:inline-flex;gap:3px;padding:3px;border-radius:999px;background:rgba(0,0,0,.36);
+  border:1px solid rgba(255,255,255,.16)}
+.v-c .k{width:46px;height:38px;border-radius:999px;display:grid;place-items:center;color:#fff}
+.v-c .k svg{width:20px;height:20px}
+.v-c .k.pz{background:rgba(255,255,255,.94);color:#141414}
+
+/* D 描边圆 */
+.v-d{display:flex;align-items:center;gap:10px}
+.v-d .k{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:#fff;
+  border:1.2px solid rgba(255,255,255,.6)}
+.v-d .k svg{width:20px;height:20px}
+.v-d .k.pz{background:#fff;color:#141414;border-color:#fff}
+
+/* E 尺寸差 */
+.v-e{display:flex;align-items:center;gap:12px}
+.v-e .k{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;
+  background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.2)}
+.v-e .k svg{width:18px;height:18px}
+.v-e .k.pz{width:56px;height:56px;background:rgba(255,255,255,.94);color:#141414;border-color:transparent}
+.v-e .k.pz svg{width:24px;height:24px}
+
+/* F 胶囊对 + 圆 */
+.v-f{display:flex;align-items:center;gap:10px}
+.v-f .pair{display:flex;align-items:center;height:46px;padding:0 3px;border-radius:999px;
+  background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.2)}
+.v-f .pair span{width:44px;height:40px;display:grid;place-items:center;color:#fff}
+.v-f .pair svg{width:20px;height:20px}
+.v-f .k{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(255,255,255,.94);color:#141414}
+.v-f .k svg{width:22px;height:22px}
+
+.foot{max-width:1640px;margin:0 auto;padding:0 28px 72px;color:var(--ink-2);font-size:13px}
+.foot b{color:var(--ink);font-weight:500}
+.foot ol{padding-left:20px;margin-top:8px}
+.foot li{margin:5px 0}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <g id="i-prev"><path d="M18 5.5v13L8.5 12z"/><path d="M6 5.5v13"/></g>
+  <g id="i-next"><path d="M6 5.5v13L15.5 12z"/><path d="M18 5.5v13"/></g>
+  <g id="i-pause"><path d="M8.5 5.5v13M15.5 5.5v13"/></g>
+</defs></svg>
+
+<header class="head">
+  <h1>首页三颗控制键 · 6 版对比</h1>
+  <p>语境完全一致：<b>亮暖色壁纸 + 底部渐变遮罩</b>（最难读的一种底），控制键在库名上方、直接盖在壁纸上。全部无蓝色，暂停键用白色实底 + 深色图标做主次。</p>
+  <div class="bar">
+    <button class="chip" id="t-light" aria-pressed="true">浅色</button>
+    <button class="chip" id="t-dark" aria-pressed="false">深色</button>
+    <span style="font-size:12px;color:var(--ink-3)">地址栏加 <code>#dark</code> 可直接打开深色版</span>
+  </div>
+</header>
+
+<div class="grid">
+
+  <div class="card">
+    <h2><span class="n">A</span>统一玻璃圆</h2>
+    <p class="d">三颗同尺寸圆键，16% 白玻璃底，暂停白底深图标。<b>最稳的一版</b>，可点暗示最强。</p>
+    <div class="ctx"><div class="bg"></div><div class="veil"></div>
+      <div class="in">
+        <div class="v-a">
+          <span class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-prev"/></svg></span>
+          <span class="k pz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-pause"/></svg></span>
+          <span class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-next"/></svg></span>
+        </div>
+        <div class="lib">山景</div><div class="rule">顺序 · 每 30 分钟 · 桌面与锁屏同步</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">B</span>裸图标 + 中心放大</h2>
+    <p class="d">不要任何底，三颗裸图标紧凑成组，中心键图标放大到 30px。<b>最安静</b>，iOS 锁屏媒体控件的做法；代价是「可点」暗示弱。</p>
+    <div class="ctx"><div class="bg"></div><div class="veil"></div>
+      <div class="in">
+        <div class="v-b">
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-prev"/></svg></span>
+          <span class="pz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-pause"/></svg></span>
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-next"/></svg></span>
+        </div>
+        <div class="lib">山景</div><div class="rule">顺序 · 每 30 分钟 · 桌面与锁屏同步</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">C</span>胶囊分段</h2>
+    <p class="d">一个浅胶囊容器内三段等宽，中心段白底深图标。<b>最像一套控件</b>；但和底部导航胶囊形状相近，需要靠尺寸和位置区分。</p>
+    <div class="ctx"><div class="bg"></div><div class="veil"></div>
+      <div class="in">
+        <div class="v-c">
+          <span class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-prev"/></svg></span>
+          <span class="k pz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-pause"/></svg></span>
+          <span class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-next"/></svg></span>
+        </div>
+        <div class="lib">山景</div><div class="rule">顺序 · 每 30 分钟 · 桌面与锁屏同步</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">D</span>描边圆</h2>
+    <p class="d">三颗圆只有 1.2px 白描边、不填底，中心键填实白。<b>最精致</b>，重量轻；亮图上描边可能被照片吃掉。</p>
+    <div class="ctx"><div class="bg"></div><div class="veil"></div>
+      <div class="in">
+        <div class="v-d">
+          <span class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-prev"/></svg></span>
+          <span class="k pz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-pause"/></svg></span>
+          <span class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-next"/></svg></span>
+        </div>
+        <div class="lib">山景</div><div class="rule">顺序 · 每 30 分钟 · 桌面与锁屏同步</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">E</span>尺寸差</h2>
+    <p class="d">中心 56dp 大圆、两侧 40dp 小圆，暂停白底深图标。<b>主次最明确</b>，音乐播放器常见比例；中心那颗在照片上偏重。</p>
+    <div class="ctx"><div class="bg"></div><div class="veil"></div>
+      <div class="in">
+        <div class="v-e">
+          <span class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-prev"/></svg></span>
+          <span class="k pz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-pause"/></svg></span>
+          <span class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-next"/></svg></span>
+        </div>
+        <div class="lib">山景</div><div class="rule">顺序 · 每 30 分钟 · 桌面与锁屏同步</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">F</span>胶囊对 + 圆</h2>
+    <p class="d">上一张 / 下一张合成一个胶囊，暂停单独一颗白底圆。<b>形状语言有区分</b>（前进后退一组、暂停独立）；但两种形状并存，略微杂。</p>
+    <div class="ctx"><div class="bg"></div><div class="veil"></div>
+      <div class="in">
+        <div class="v-f">
+          <span class="pair">
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-prev"/></svg></span>
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-next"/></svg></span>
+          </span>
+          <span class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-pause"/></svg></span>
+        </div>
+        <div class="lib">山景</div><div class="rule">顺序 · 每 30 分钟 · 桌面与锁屏同步</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="foot">
+  <b>怎么选</b>
+  <ol>
+    <li>想最稳、可点性最强 → <b>A</b>。</li>
+    <li>想最安静、不抢照片 → <b>B</b>。</li>
+    <li>想最像一套完整控件 → <b>C</b>（注意与底部导航胶囊区分）。</li>
+    <li>想要精致感 → <b>D</b>；想要主次最明确 → <b>E</b>。</li>
+    <li>想区分「前进后退」和「暂停」两种语义 → <b>F</b>。</li>
+  </ol>
+  <p style="margin-top:10px">六版都无蓝色。深色壁纸上六版都会比这里更清晰——这里刻意用了最难的亮暖底来挑毛病。</p>
+</div>
+
+<script>
+(function(){
+  var root=document.documentElement,l=document.getElementById('t-light'),d=document.getElementById('t-dark');
+  function set(t){root.setAttribute('data-theme',t);l.setAttribute('aria-pressed',t==='light');d.setAttribute('aria-pressed',t==='dark')}
+  l.addEventListener('click',function(){set('light')});
+  d.addEventListener('click',function(){set('dark')});
+  if(location.hash==='#dark'){set('dark')}else if(location.hash==='#light'){set('light')}
+})();
+</script>
+</body>
+</html>

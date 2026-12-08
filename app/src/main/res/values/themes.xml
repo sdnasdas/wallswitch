@@ -174,12 +174,24 @@
         <item name="backgroundTint">?attr/colorSurfaceContainerLow</item>
     </style>
 
-    <!-- 分段按钮（MaterialButtonToggleGroup 里的那几颗）：选中实心蓝白字，未选透明描边。
-         四处同一个样式：库内「全部/实况/静态」、切换设置的模式与触发方式、切换日志的桌面/锁屏 -->
-    <style name="Widget.Ws.SegmentButton" parent="Widget.Material3.Button.OutlinedButton">
-        <item name="backgroundTint">@color/segment_bg</item>
+    <!-- 胶囊分段菜单里的一格（容器是 CapsuleTabsView）：选中是内缩的蓝色圆角滑块，未选透明底。
+         五处同一个样式：库内「全部/实况/静态」、切换设置的模式与触发方式、切换日志与排行榜的桌面/锁屏。
+         每格自己就是完整胶囊，无描边、无分隔线、无按压灰块。
+         故意不用 MaterialButton：它的 RippleDrawable 在 Android 12+ 用带噪点的涟漪着色器，
+         按下切选项时蓝色会先「雪花」一下再变实心，所以这里就是普通 TextView + 圆角 selector。 -->
+    <style name="Widget.Ws.CapsuleTab" parent="">
+        <item name="android:background">@drawable/segment_pill_bg</item>
         <item name="android:textColor">@color/segment_text</item>
-        <item name="iconTint">@color/segment_text</item>
+        <item name="android:textAppearance">?attr/textAppearanceLabelLarge</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
     </style>
 
     <!-- 库内多选「更多」菜单的一行：图标 + 文字，48dp 高 -->

@@ -27,7 +27,6 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.imageview.ShapeableImageView;
@@ -49,7 +48,7 @@ final class SwitchLogController {
     private final MainActivity a;
     private MaterialToolbar logToolbar;
     private RecyclerView logRecycler;
-    private MaterialButtonToggleGroup logScopeToggle;
+    private CapsuleTabsView logScopeToggle;
     private MaterialButton logOrderButton;
     private android.widget.ImageButton logJumpButton;
     private boolean logJumpToTop = true;

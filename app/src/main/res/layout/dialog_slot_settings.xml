@@ -129,30 +129,30 @@
             android:text="@string/lib_mode_title"
             android:textAppearance="@style/TextAppearance.Ws.Section" />
 
-        <com.google.android.material.button.MaterialButtonToggleGroup
+        <io.github.sdnasdas.wallswitch.CapsuleTabsView
             android:id="@+id/toggle_mode"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            app:selectionRequired="true"
-            app:singleSelection="true">
+            android:background="@drawable/capsule_tabs_track"
+            android:padding="4dp">
 
-            <Button
+            <TextView
                 android:id="@+id/btn_mode_order"
-                style="@style/Widget.Ws.SegmentButton"
+                style="@style/Widget.Ws.CapsuleTab"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:text="@string/mode_order" />
 
-            <Button
+            <TextView
                 android:id="@+id/btn_mode_random"
-                style="@style/Widget.Ws.SegmentButton"
+                style="@style/Widget.Ws.CapsuleTab"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:text="@string/mode_random" />
-        </com.google.android.material.button.MaterialButtonToggleGroup>
+        </io.github.sdnasdas.wallswitch.CapsuleTabsView>
 
         <!-- 触发方式（v3.170 从设置页挪进来）：定时 / 该面的事件档（桌面 = 回桌面，锁屏 = 灭屏）。
              右边那颗的字由代码按面填。选定时，下面那行是「切换间隔」；选事件档，那行变「最小间隔」 -->
@@ -163,29 +163,29 @@
             android:text="@string/trigger_mode_title"
             android:textAppearance="@style/TextAppearance.Ws.Section" />
 
-        <com.google.android.material.button.MaterialButtonToggleGroup
+        <io.github.sdnasdas.wallswitch.CapsuleTabsView
             android:id="@+id/toggle_trigger"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            app:selectionRequired="true"
-            app:singleSelection="true">
+            android:background="@drawable/capsule_tabs_track"
+            android:padding="4dp">
 
-            <Button
+            <TextView
                 android:id="@+id/btn_trigger_timer"
-                style="@style/Widget.Ws.SegmentButton"
+                style="@style/Widget.Ws.CapsuleTab"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:text="@string/trigger_short_timer" />
 
-            <Button
+            <TextView
                 android:id="@+id/btn_trigger_event"
-                style="@style/Widget.Ws.SegmentButton"
+                style="@style/Widget.Ws.CapsuleTab"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="44dp"
                 android:layout_weight="1" />
-        </com.google.android.material.button.MaterialButtonToggleGroup>
+        </io.github.sdnasdas.wallswitch.CapsuleTabsView>
 
         <!-- 事件档的一句前提说明（选定时时隐藏） -->
         <TextView

@@ -84,44 +84,38 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <com.google.android.material.button.MaterialButtonToggleGroup
+        <io.github.sdnasdas.wallswitch.CapsuleTabsView
             android:id="@+id/wallpaper_filters"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            app:selectionRequired="true"
-            app:singleSelection="true">
-            <Button
+            android:background="@drawable/capsule_tabs_track"
+            android:padding="4dp">
+            <TextView
                 android:id="@+id/filter_all"
-                style="@style/Widget.Ws.SegmentButton"
+                style="@style/Widget.Ws.CapsuleTab"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingHorizontal="8dp"
                 android:text="@string/design_filter_all"
                 android:textSize="12sp" />
-            <Button
+            <TextView
                 android:id="@+id/filter_live"
-                style="@style/Widget.Ws.SegmentButton"
+                style="@style/Widget.Ws.CapsuleTab"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingHorizontal="8dp"
                 android:text="@string/design_filter_live"
                 android:textSize="12sp" />
-            <Button
+            <TextView
                 android:id="@+id/filter_static"
-                style="@style/Widget.Ws.SegmentButton"
+                style="@style/Widget.Ws.CapsuleTab"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingHorizontal="8dp"
                 android:text="@string/design_filter_static"
                 android:textSize="12sp" />
-        </com.google.android.material.button.MaterialButtonToggleGroup>
+        </io.github.sdnasdas.wallswitch.CapsuleTabsView>
 
         <Button
             android:id="@+id/btn_grid_columns"
