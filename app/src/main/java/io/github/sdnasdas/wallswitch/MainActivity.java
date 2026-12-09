@@ -114,9 +114,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /**
  * 主界面 v3.134：单 Activity + 底部三栏。
@@ -1196,8 +1199,12 @@ public class MainActivity extends AppCompatActivity {
         LibScheduler.rescheduleAll(this);
         // 打开应用同样是“设备活跃”时机：后台补跑被 Doze/ROM 冻结而漏掉的定时切换
         new Thread(() -> {
-            final boolean did = TimerScheduler.catchUp(getApplicationContext())
-                    | LibScheduler.catchUp(getApplicationContext());
+            Context app = getApplicationContext();
+            if (Switcher.lockFollowsHome(app)) {
+                Switcher.syncLockToHome(app);
+            }
+            final boolean did = TimerScheduler.catchUp(app)
+                    | LibScheduler.catchUp(app);
             if (did) {
                 runOnUiThread(() -> {
                     if (!isFinishing()) {
@@ -2215,92 +2222,259 @@ public class MainActivity extends AppCompatActivity {
     // ==================== 一面的设置面板 ====================
 
     /**
-     * 一面的设置底部面板（原来单击槽位卡弹的那个窗）：壁纸库、顺序/随机、间隔、暂停。改动即保存。
+     * 一面的设置底部面板：壁纸库、顺序/随机、触发方式、间隔、按时段换库。
+     * 五项都只在内存草稿里改，点右上角「保存」才落库；没保存就关面板会弹一次提示。
      */
     private void showSlotSettingsSheet(final boolean forHome) {
         final BottomSheetDialog sheet = new BottomSheetDialog(this);
         final View content = LayoutInflater.from(this).inflate(R.layout.dialog_slot_settings, null, false);
         sheet.setContentView(content);
-        int titleRes = forHome ? R.string.slot_home_title : R.string.slot_lock_title;
-        ((TextView) content.findViewById(R.id.tv_sheet_title)).setText(titleRes);
-        bindSlotLibRow(content, forHome);
-        content.findViewById(R.id.row_slot_lib).setOnClickListener(
-                v -> showLibPickerDialog(forHome, content));
-        // 按时段换库（v3.191）：摘要行 + 点进二级配置
-        bindTimeLibRow(content, forHome);
-        content.findViewById(R.id.row_time_lib).setOnClickListener(
-                v -> showTimeLibSheet(forHome, content));
-        CapsuleTabsView mode = content.findViewById(R.id.toggle_mode);
-        mode.check(LibraryStore.MODE_RANDOM.equals(LibraryStore.scopeMode(this, forHome))
+        ((TextView) content.findViewById(R.id.tv_sheet_title)).setText(
+                forHome ? R.string.slot_home_title : R.string.slot_lock_title);
+
+        // 草稿：面板里的改动只动这几格，点「保存」才一次性落库
+        final String[] libId = {LibraryStore.slotLibId(this, forHome)};
+        final String[] mode = {LibraryStore.scopeMode(this, forHome)};
+        final String[] trigger = {LibraryStore.scopeTriggerMode(this, forHome)};
+        final int[] interval = {LibraryStore.scopeIntervalSeconds(this, forHome)};
+        final int[] minGap = {Switcher.eventMinGapMinutes(this, forHome)};
+        final boolean[] paused = {LibraryStore.slotPaused(this, forHome)};
+        final boolean[] copiedHome = {false};
+        final List<LibScheduleStore.Rule> rules = new ArrayList<>(LibScheduleStore.load(this, forHome));
+
+        final Runnable bindRows = () -> {
+            bindSlotLibRow(content, forHome, libId[0]);
+            ((TextView) content.findViewById(R.id.tv_time_lib_value)).setText(timeLibSummary(rules));
+            boolean event = !LibraryStore.TRIGGER_TIMER.equals(trigger[0]);
+            ((TextView) content.findViewById(R.id.tv_interval_label))
+                    .setText(event ? R.string.min_gap_label : R.string.lib_interval_label);
+            ((TextView) content.findViewById(R.id.tv_interval))
+                    .setText(draftIntervalText(mode[0], trigger[0], interval[0], minGap[0]));
+            TextView hint = content.findViewById(R.id.tv_trigger_hint);
+            hint.setVisibility(event ? View.VISIBLE : View.GONE);
+            hint.setText(forHome ? R.string.trigger_hint_return : R.string.trigger_hint_screen_off);
+        };
+        bindRows.run();
+
+        final Runnable applyFollowState = () -> {
+            boolean follow = Switcher.lockFollowsHome(this);
+            boolean editable = forHome || !follow;
+            content.findViewById(R.id.row_lock_follow).setVisibility(forHome ? View.GONE : View.VISIBLE);
+            MaterialSwitch followSwitch = content.findViewById(R.id.switch_lock_follow);
+            followSwitch.setChecked(follow);
+            followSwitch.setEnabled(!forHome && ProGate.isPro(this));
+            setSlotControlsEnabled(content, editable);
+            content.findViewById(R.id.btn_slot_save).setEnabled(editable);
+            content.findViewById(R.id.btn_slot_save).setAlpha(editable ? 1f : 0.45f);
+        };
+        applyFollowState.run();
+
+        final Runnable copyHome = () -> {
+            libId[0] = LibraryStore.slotLibId(this, true);
+            mode[0] = LibraryStore.scopeMode(this, true);
+            String homeTrigger = LibraryStore.scopeTriggerMode(this, true);
+            trigger[0] = LibraryStore.TRIGGER_TIMER.equals(homeTrigger)
+                    ? LibraryStore.TRIGGER_TIMER : LibraryStore.eventTrigger(false);
+            interval[0] = LibraryStore.scopeIntervalSeconds(this, true);
+            minGap[0] = Switcher.eventMinGapMinutes(this, true);
+            paused[0] = LibraryStore.slotPaused(this, true);
+            rules.clear();
+            rules.addAll(LibScheduleStore.load(this, true));
+            copiedHome[0] = true;
+            bindRows.run();
+        };
+
+        MaterialSwitch followSwitch = content.findViewById(R.id.switch_lock_follow);
+        followSwitch.setOnCheckedChangeListener((buttonView, checked) -> {
+            if (!ProGate.isPro(this) && !checked) {
+                followSwitch.setChecked(true);
+                return;
+            }
+            LibraryStore.setLockFollowingHome(this, checked);
+            libId[0] = LibraryStore.slotLibId(this, false);
+            mode[0] = LibraryStore.scopeMode(this, false);
+            trigger[0] = LibraryStore.scopeTriggerMode(this, false);
+            interval[0] = LibraryStore.scopeIntervalSeconds(this, false);
+            minGap[0] = Switcher.eventMinGapMinutes(this, false);
+            paused[0] = LibraryStore.slotPaused(this, false);
+            rules.clear();
+            rules.addAll(LibScheduleStore.load(this, false));
+            copiedHome[0] = false;
+            bindRows.run();
+            applyFollowState.run();
+            Context app = getApplicationContext();
+            new Thread(() -> Switcher.applyScopePolicy(app), "lock-follow-home").start();
+        });
+
+        content.findViewById(R.id.row_slot_lib).setOnClickListener(v ->
+                showLibPickerDialog(forHome, libId[0], copyHome, picked -> {
+                    libId[0] = picked;
+                    bindRows.run();
+                }));
+        content.findViewById(R.id.row_time_lib).setOnClickListener(v -> {
+            if (libId[0] == null) {
+                Toast.makeText(this, R.string.time_lib_need_slot, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            showTimeLibSheet(forHome, rules, bindRows);
+        });
+        // 先 check 再挂监听，程序化 check 不触发写回
+        CapsuleTabsView modeTabs = content.findViewById(R.id.toggle_mode);
+        modeTabs.check(LibraryStore.MODE_RANDOM.equals(mode[0])
                 ? R.id.btn_mode_random : R.id.btn_mode_order);
-        // 先 check 再挂监听，程序化 check 不触发写回；模式只影响副标题，不必重排定时
-        mode.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+        modeTabs.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) {
                 return;
             }
-            LibraryStore.setScopeMode(this, forHome, checkedId == R.id.btn_mode_random
-                    ? LibraryStore.MODE_RANDOM : LibraryStore.MODE_ORDER);
-            refreshSlotCards();
+            mode[0] = checkedId == R.id.btn_mode_random
+                    ? LibraryStore.MODE_RANDOM : LibraryStore.MODE_ORDER;
+            bindRows.run();
         });
-        final TextView tvInterval = content.findViewById(R.id.tv_interval);
-        final TextView tvIntervalLabel = content.findViewById(R.id.tv_interval_label);
-        final TextView tvTriggerHint = content.findViewById(R.id.tv_trigger_hint);
-        bindTriggerRows(forHome, tvIntervalLabel, tvInterval, tvTriggerHint);
-        content.findViewById(R.id.row_interval).setOnClickListener(v -> {
-            // 同一行两用：定时档调「切换间隔」，事件档调「最小间隔」
-            if (LibraryStore.isEventTrigger(this, forHome)) {
-                showMinGapPicker(forHome, tvInterval);
-            } else {
-                showIntervalPicker(forHome, tvInterval);
-            }
-        });
-        // 触发方式（v3.170 从设置页挪进来）：右边那颗按面填字，先 check 再挂监听
+        // 触发方式：右边那颗按面填字
         ((TextView) content.findViewById(R.id.btn_trigger_event)).setText(forHome
                 ? R.string.trigger_short_return : R.string.trigger_short_screen_off);
-        CapsuleTabsView trigger = content.findViewById(R.id.toggle_trigger);
-        trigger.check(LibraryStore.isEventTrigger(this, forHome)
-                ? R.id.btn_trigger_event : R.id.btn_trigger_timer);
-        trigger.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+        CapsuleTabsView triggerTabs = content.findViewById(R.id.toggle_trigger);
+        triggerTabs.check(LibraryStore.TRIGGER_TIMER.equals(trigger[0])
+                ? R.id.btn_trigger_timer : R.id.btn_trigger_event);
+        triggerTabs.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) {
                 return;
             }
-            LibraryStore.setScopeTriggerMode(this, forHome, checkedId == R.id.btn_trigger_event
-                    ? LibraryStore.eventTrigger(forHome) : LibraryStore.TRIGGER_TIMER);
-            bindTriggerRows(forHome, tvIntervalLabel, tvInterval, tvTriggerHint);
-            refreshSlotCards();
+            trigger[0] = checkedId == R.id.btn_trigger_event
+                    ? LibraryStore.eventTrigger(forHome) : LibraryStore.TRIGGER_TIMER;
+            bindRows.run();
         });
-        View clear = content.findViewById(R.id.btn_slot_clear);
-        clear.setVisibility(LibraryStore.slotLibId(this, forHome) == null ? View.GONE : View.VISIBLE);
-        clear.setOnClickListener(v -> {
-            sheet.dismiss();
-            confirmSlotLib(forHome, null, null);
-        });
-        content.findViewById(R.id.btn_slot_done).setOnClickListener(v -> sheet.dismiss());
-        MaterialSwitch pause = content.findViewById(R.id.sw_slot_pause);
-        pause.setEnabled(LibraryStore.slotLibId(this, forHome) != null);
-        pause.setChecked(LibraryStore.slotPaused(this, forHome));
-        pause.setOnCheckedChangeListener((button, checked) -> {
-            if (checked != LibraryStore.slotPaused(this, forHome)) {
-                toggleSlotPause(forHome);
+        content.findViewById(R.id.row_interval).setOnClickListener(v -> {
+            // 同一行两用：定时档调「切换间隔」，事件档调「最小间隔」
+            if (LibraryStore.TRIGGER_TIMER.equals(trigger[0])) {
+                showIntervalPicker(forHome, interval[0], seconds -> {
+                    interval[0] = seconds;
+                    bindRows.run();
+                });
+            } else {
+                showMinGapPicker(forHome, minGap[0], minutes -> {
+                    minGap[0] = minutes;
+                    bindRows.run();
+                });
             }
+        });
+
+        final boolean[] saved = {false};
+        final Runnable save = () -> {
+            if (!forHome && Switcher.lockFollowsHome(this)) {
+                saved[0] = true;
+                return;
+            }
+            // 库先落：触发方式与间隔都按「有库」才重排定时
+            if (!Objects.equals(libId[0], LibraryStore.slotLibId(this, forHome))) {
+                applySlotLib(forHome, libId[0]);
+            }
+            LibraryStore.setScopeTriggerMode(this, forHome, trigger[0]);
+            LibraryStore.setScopeMode(this, forHome, mode[0]);
+            if (LibraryStore.TRIGGER_TIMER.equals(trigger[0])) {
+                LibraryStore.setScopeInterval(this, forHome, interval[0]);
+            } else {
+                Switcher.setEventMinGapMinutes(this, forHome, minGap[0]);
+            }
+            if (!sameRules(rules, LibScheduleStore.load(this, forHome))) {
+                LibScheduleStore.save(this, forHome, rules);
+                LibScheduler.reschedule(this, forHome);
+                // 时段配置变了：此刻所属时段的目标库与当前库不同就当场换，让配置可见地生效
+                String target = LibScheduleStore.currentLibId(this, forHome,
+                        LibScheduleStore.minutesOfDay(System.currentTimeMillis()));
+                String live = LibraryStore.slotLibId(this, forHome);
+                if (target != null && !target.equals(live)
+                        && !LibraryStore.slotPaused(this, forHome)) {
+                    confirmSlotLib(forHome, target);
+                }
+            }
+            if (!forHome && copiedHome[0]) {
+                TimerScheduler.setPaused(this, false, paused[0]);
+            }
+            refreshSlotCards();
+            saved[0] = true;
+        };
+        content.findViewById(R.id.btn_slot_save).setOnClickListener(v -> {
+            save.run();
+            sheet.dismiss();
+        });
+        sheet.setOnDismissListener(d -> {
+            if (!saved[0] && (copiedHome[0] || slotDraftDirty(forHome, libId[0], mode[0], trigger[0],
+                    interval[0], minGap[0], rules))) {
+                new AppAlertDialogBuilder(this)
+                        .setTitle(R.string.slot_unsaved_title)
+                        .setMessage(R.string.slot_unsaved_msg)
+                        .setPositiveButton(R.string.save, (x, w) -> save.run())
+                        .setNegativeButton(R.string.slot_unsaved_discard, null)
+                        .show();
+            }
+            refreshCurrentPage();
         });
         sheet.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         sheet.getBehavior().setSkipCollapsed(true);
-        sheet.setOnDismissListener(d -> refreshCurrentPage());
         sheet.show();
+    }
+
+    /** 跟随桌面时锁屏配置整体只读；分段控件是普通 TextView，需要逐颗禁用。 */
+    private void setSlotControlsEnabled(View content, boolean enabled) {
+        int[] rows = {R.id.row_slot_lib, R.id.row_time_lib, R.id.row_interval};
+        for (int id : rows) {
+            View row = content.findViewById(id);
+            row.setEnabled(enabled);
+            row.setAlpha(enabled ? 1f : 0.45f);
+        }
+        int[] tabs = {R.id.toggle_mode, R.id.toggle_trigger};
+        for (int id : tabs) {
+            CapsuleTabsView group = content.findViewById(id);
+            group.setAlpha(enabled ? 1f : 0.45f);
+            for (int i = 0; i < group.getChildCount(); i++) {
+                group.getChildAt(i).setEnabled(enabled);
+            }
+        }
+    }
+
+    /** 草稿与已落库的配置是否不一致（改回原值不算动过）。 */
+    private boolean slotDraftDirty(boolean forHome, String libId, String mode, String trigger,
+            int interval, int minGap, List<LibScheduleStore.Rule> rules) {
+        return !Objects.equals(libId, LibraryStore.slotLibId(this, forHome))
+                || !mode.equals(LibraryStore.scopeMode(this, forHome))
+                || !trigger.equals(LibraryStore.scopeTriggerMode(this, forHome))
+                || interval != LibraryStore.scopeIntervalSeconds(this, forHome)
+                || minGap != Switcher.eventMinGapMinutes(this, forHome)
+                || !sameRules(rules, LibScheduleStore.load(this, forHome));
+    }
+
+    /** 两份时段规则是否等价（条数相同、逐条起止与库一致）。 */
+    private static boolean sameRules(List<LibScheduleStore.Rule> a, List<LibScheduleStore.Rule> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            LibScheduleStore.Rule x = a.get(i);
+            LibScheduleStore.Rule y = b.get(i);
+            if (x.start != y.start || x.end != y.end || !Objects.equals(x.libId, y.libId)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 草稿态那一行的值：定时档 = 模式 · 每 X，事件档 = 最小间隔。 */
+    private String draftIntervalText(String mode, String trigger, int intervalSeconds, int minGap) {
+        if (!LibraryStore.TRIGGER_TIMER.equals(trigger)) {
+            return minGap <= 0 ? getString(R.string.min_gap_every)
+                    : getString(R.string.min_gap_value, minGap);
+        }
+        String modeText = getString(LibraryStore.MODE_RANDOM.equals(mode)
+                ? R.string.mode_random : R.string.mode_order);
+        return modeText + " · " + getString(R.string.slot_every_prefix)
+                + formatInterval(intervalSeconds);
     }
 
     // ==================== 按时段换库（v3.191） ====================
 
-    /** 面板里「按时段换库」那一行的摘要：关 / 07:00 山景 · 23:00 星空（多于两条折叠成「等N段」）。 */
-    private void bindTimeLibRow(View content, boolean forHome) {
-        TextView tv = content.findViewById(R.id.tv_time_lib_value);
-        tv.setText(timeLibSummary(forHome));
-    }
-
-    /** 摘要文案：无配置 = 「关」。 */
-    String timeLibSummary(boolean forHome) {
-        List<LibScheduleStore.Rule> rules = LibScheduleStore.load(this, forHome);
+    /** 面板里「按时段换库」那一行的摘要（按草稿算）：关 / 07:00 山景 · 23:00 星空（多于两条折叠成「等N段」）。 */
+    String timeLibSummary(List<LibScheduleStore.Rule> rules) {
         if (rules.isEmpty()) {
             return getString(R.string.time_lib_off);
         }
@@ -2331,31 +2505,17 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 二级配置面板：时段列表（点行编辑、行尾删除键移除）+「添加时段」。改动即保存并续排边界任务。
-     * 关面板时若动过配置、且「此刻所属时段的目标库」与当前库不同，弹一次标准的换库确认
-     * （confirmSlotLib，与手动选库同一链路）—— 让配置当场可见地生效，而不是干等下一个边界。
+     * 二级配置面板：时段列表（点行编辑、行尾删除键移除）+「添加时段」。
+     * 只改主面板那份草稿（rules），不落库；主面板点「保存」时才写盘并续排边界任务。
      */
-    private void showTimeLibSheet(final boolean forHome, final View slotSheetContent) {
-        if (LibraryStore.slotLibId(this, forHome) == null) {
-            Toast.makeText(this, R.string.time_lib_need_slot, Toast.LENGTH_SHORT).show();
-            return;
-        }
+    private void showTimeLibSheet(final boolean forHome, final List<LibScheduleStore.Rule> rules,
+            final Runnable onChanged) {
         final BottomSheetDialog sheet = new BottomSheetDialog(this);
         final View content = LayoutInflater.from(this).inflate(R.layout.dialog_time_lib, null, false);
         sheet.setContentView(content);
-        // 工作副本：改一条存一次；dirty 记录本次动过配置
-        final List<LibScheduleStore.Rule> rules = new ArrayList<>(LibScheduleStore.load(this, forHome));
-        final boolean[] dirty = {false};
         final LinearLayout box = content.findViewById(R.id.box_time_rules);
         final View emptyHint = content.findViewById(R.id.tv_time_rules_empty);
         final Runnable[] render = new Runnable[1];
-        final Runnable persist = () -> {
-            LibScheduleStore.save(this, forHome, rules);
-            // WorkManager 的排是进程内 IPC，主线程调用（与其它设置写点同口径）
-            LibScheduler.reschedule(this, forHome);
-            bindTimeLibRow(slotSheetContent, forHome);
-            refreshSlotCards();
-        };
         render[0] = () -> {
             box.removeAllViews();
             emptyHint.setVisibility(rules.isEmpty() ? View.VISIBLE : View.GONE);
@@ -2368,7 +2528,7 @@ public class MainActivity extends AppCompatActivity {
                         R.string.time_lib_rule_time, timeText(r.start), timeText(r.end)));
                 ((TextView) row.findViewById(R.id.tv_rule_lib)).setText(libNameOf(r.libId));
                 row.setOnClickListener(v ->
-                        showTimeRuleDialog(forHome, rules, index, dirty, persist, render[0]));
+                        showTimeRuleDialog(forHome, rules, index, onChanged, render[0]));
                 row.findViewById(R.id.iv_rule_delete).setOnClickListener(v -> {
                     new AppAlertDialogBuilder(MainActivity.this)
                             .setTitle(R.string.time_lib_delete_title)
@@ -2376,8 +2536,7 @@ public class MainActivity extends AppCompatActivity {
                                     timeText(r.start), timeText(r.end), libNameOf(r.libId)))
                             .setPositiveButton(R.string.confirm, (d, w) -> {
                                 rules.remove(index);
-                                dirty[0] = true;
-                                persist.run();
+                                onChanged.run();
                                 render[0].run();
                             })
                             .setNegativeButton(R.string.cancel, null)
@@ -2388,19 +2547,8 @@ public class MainActivity extends AppCompatActivity {
         };
         render[0].run();
         content.findViewById(R.id.btn_time_add).setOnClickListener(v ->
-                showTimeRuleDialog(forHome, rules, -1, dirty, persist, render[0]));
+                showTimeRuleDialog(forHome, rules, -1, onChanged, render[0]));
         content.findViewById(R.id.btn_time_done).setOnClickListener(v -> sheet.dismiss());
-        sheet.setOnDismissListener(d -> {
-            if (!dirty[0]) {
-                return;
-            }
-            String target = LibScheduleStore.currentLibId(this, forHome,
-                    LibScheduleStore.minutesOfDay(System.currentTimeMillis()));
-            String live = LibraryStore.slotLibId(this, forHome);
-            if (target != null && !target.equals(live) && !LibraryStore.slotPaused(this, forHome)) {
-                confirmSlotLib(forHome, target, slotSheetContent);
-            }
-        });
         sheet.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         sheet.getBehavior().setSkipCollapsed(true);
         sheet.show();
@@ -2408,7 +2556,7 @@ public class MainActivity extends AppCompatActivity {
 
     /** 新增/编辑时段：主弹窗显示时间字段与库列表，点时间字段再开滚轮。 */
     private void showTimeRuleDialog(boolean forHome, final List<LibScheduleStore.Rule> rules,
-            final int index, final boolean[] dirty, final Runnable persist, final Runnable render) {
+            final int index, final Runnable onChanged, final Runnable render) {
         final boolean isNew = index < 0;
         final LibScheduleStore.Rule draft = isNew
                 ? new LibScheduleStore.Rule(7 * 60, 23 * 60, null)
@@ -2493,8 +2641,7 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 rules.set(index, draft);
             }
-            dirty[0] = true;
-            persist.run();
+            onChanged.run();
             render.run();
             dialog.dismiss();
         });
@@ -3178,7 +3325,7 @@ public class MainActivity extends AppCompatActivity {
             if (LibraryStore.ownsScope(this, libId, forHome)) {
                 showSlotSettingsSheet(forHome);
             } else {
-                confirmSlotLib(forHome, libId, null);
+                confirmSlotLib(forHome, libId);
             }
         });
     }
@@ -4415,11 +4562,11 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** 弹窗里「当前库」那一行的回填（选中库后要重新绑定，缩略图跟着换）。 */
-    void bindSlotLibRow(View content, boolean forHome) {
+    /** 面板里「当前库」那一行的回填（按草稿里的库 id 绑定，缩略图跟着换）。 */
+    void bindSlotLibRow(View content, boolean forHome, String libId) {
         TextView row = content.findViewById(R.id.tv_slot_lib);
         ImageView thumb = content.findViewById(R.id.img_slot_lib_thumb);
-        LibraryStore.Library lib = LibraryStore.slotLib(this, forHome);
+        LibraryStore.Library lib = libId == null ? null : LibraryStore.get(this, libId);
         if (lib == null) {
             row.setText(R.string.slot_lib_none);
             bindThumb(thumb, null, R.drawable.ic_tab_wallpaper, 10);
@@ -4429,20 +4576,25 @@ public class MainActivity extends AppCompatActivity {
         bindThumb(thumb, slotThumbId(lib.id, forHome), R.drawable.ic_tab_wallpaper, 10);
     }
 
-    /** 库选择列表：第 0 项「不切换」（清空本范围），第 1 项「全部壁纸」（全局播放），其余带各自缩略图；当前占位库打勾。 */
-    void showLibPickerDialog(final boolean forHome, final View settingsContent) {
+    /**
+     * 库选择列表：锁屏且未跟随时第 0 项「复制桌面」，之后是「不切换」和库列表。
+     * 点选只回填草稿，落库由面板的「保存」负责。
+     */
+    void showLibPickerDialog(final boolean forHome, final String currentId,
+            final Runnable onCopyHome, final Consumer<String> onPick) {
         final List<LibraryStore.Library> libs = LibraryStore.loadWithAll(this);
+        boolean canCopyHome = !forHome && !Switcher.lockFollowsHome(this);
+        int noneIndex = canCopyHome ? 1 : 0;
         new AppAlertDialogBuilder(this)
                 .setTitle(R.string.slot_pick_lib_title)
-                .setAdapter(new SlotLibPickerAdapter(libs, forHome), (dialog, which) -> {
-                    String newId = which == 0 ? null : libs.get(which - 1).id;
-                    String liveId = LibraryStore.slotLibId(this, forHome);
-                    if (newId == null ? liveId == null : newId.equals(liveId)) {
-                        return;
-                    }
-                    // 列表点选只是「选中」，落库前再确认一次（同一范围只认一个库）
-                    confirmSlotLib(forHome, newId, settingsContent);
-                })
+                .setAdapter(new SlotLibPickerAdapter(libs, forHome, currentId, canCopyHome),
+                        (dialog, which) -> {
+                            if (canCopyHome && which == 0) {
+                                onCopyHome.run();
+                                return;
+                            }
+                            onPick.accept(which == noneIndex ? null : libs.get(which - noneIndex - 1).id);
+                        })
                 .setNegativeButton(R.string.close, null)
                 .show();
     }
@@ -4462,8 +4614,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /** 选库的二次确认：中性文案说明要改成哪个库（清空那档另说一句会停止切换）。 */
-    void confirmSlotLib(final boolean forHome, final String newLibId,
-                                final View settingsContent) {
+    void confirmSlotLib(final boolean forHome, final String newLibId) {
         String slotName = getString(forHome ? R.string.slot_home_title : R.string.slot_lock_title);
         String message;
         if (newLibId == null) {
@@ -4476,13 +4627,7 @@ public class MainActivity extends AppCompatActivity {
         new AppAlertDialogBuilder(this)
                 .setTitle(R.string.slot_confirm_title)
                 .setMessage(message)
-                .setPositiveButton(R.string.confirm, (dialog, which) -> {
-                    applySlotLib(forHome, newLibId);
-                    // 拖拽落位那条路径没有开着的弹窗要重绑，只有设置弹窗里选库时才回填那一行
-                    if (settingsContent != null) {
-                        bindSlotLibRow(settingsContent, forHome);
-                    }
-                })
+                .setPositiveButton(R.string.confirm, (dialog, which) -> applySlotLib(forHome, newLibId))
                 .setNegativeButton(R.string.cancel, null)
                 .show();
     }
@@ -4499,26 +4644,8 @@ public class MainActivity extends AppCompatActivity {
                 + formatInterval(LibraryStore.scopeIntervalSeconds(this, forHome));
     }
 
-    /** 面板里「切换间隔 / 最小间隔」那一行右侧的值。 */
-    String slotRowValue(boolean forHome) {
-        if (LibraryStore.isEventTrigger(this, forHome)) {
-            int gap = Switcher.eventMinGapMinutes(this, forHome);
-            return gap <= 0 ? getString(R.string.min_gap_every) : getString(R.string.min_gap_value, gap);
-        }
-        return slotIntervalDisplay(forHome);
-    }
-
-    /** 按当前触发方式重填面板里那一行的标题/值和事件档的前提说明。 */
-    private void bindTriggerRows(boolean forHome, TextView label, TextView value, TextView hint) {
-        boolean event = LibraryStore.isEventTrigger(this, forHome);
-        label.setText(event ? R.string.min_gap_label : R.string.lib_interval_label);
-        value.setText(slotRowValue(forHome));
-        hint.setVisibility(event ? View.VISIBLE : View.GONE);
-        hint.setText(forHome ? R.string.trigger_hint_return : R.string.trigger_hint_screen_off);
-    }
-
-    /** 事件档最小间隔：0~60 分钟滚轮（0 = 每次都换），两面各存各的。 */
-    void showMinGapPicker(final boolean forHome, final TextView tvValue) {
+    /** 事件档最小间隔：0~60 分钟滚轮（0 = 每次都换），两面各存各的；只回填草稿。 */
+    void showMinGapPicker(final boolean forHome, final int currentMinutes, final IntConsumer onPicked) {
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -4528,24 +4655,22 @@ public class MainActivity extends AppCompatActivity {
         picker.setMinValue(0);
         picker.setMaxValue(60);
         picker.setWrapSelectorWheel(false);
-        picker.setValue(Math.min(60, Switcher.eventMinGapMinutes(this, forHome)));
+        picker.setValue(Math.min(60, currentMinutes));
         row.addView(wheelColumn(picker, getString(R.string.return_gap_unit)));
         new AppAlertDialogBuilder(this)
                 .setTitle(forHome ? R.string.return_gap_title : R.string.screen_off_gap_title)
                 .setView(row)
-                .setPositiveButton(R.string.confirm, (dialog, which) -> {
-                    Switcher.setEventMinGapMinutes(MainActivity.this, forHome, picker.getValue());
-                    tvValue.setText(slotRowValue(forHome));
-                })
+                .setPositiveButton(R.string.confirm,
+                        (dialog, which) -> onPicked.accept(picker.getValue()))
                 .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
     /**
-     * 间隔滚轮选择器（时/分上下滑）：分钟按 15 步进（00/15/30/45），下限 15 分钟、上限 23:45。
+     * 间隔滚轮选择器（时/分上下滑）：分钟按 15 步进（00/15/30/45），下限 15 分钟、上限 23:45；只回填草稿。
      */
-    void showIntervalPicker(final boolean forHome, final TextView tvInterval) {
-        int minutesTotal = Math.max(15, LibraryStore.scopeIntervalSeconds(this, forHome) / 60);
+    void showIntervalPicker(final boolean forHome, final int currentSeconds, final IntConsumer onPicked) {
+        int minutesTotal = Math.max(15, currentSeconds / 60);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -4568,12 +4693,8 @@ public class MainActivity extends AppCompatActivity {
         new AppAlertDialogBuilder(this)
                 .setTitle(R.string.lib_interval)
                 .setView(row)
-                .setPositiveButton(R.string.confirm, (dialog, which) -> {
-                    int seconds = (hourPicker.getValue() * 60 + minutePicker.getValue() * 15) * 60;
-                    LibraryStore.setScopeInterval(MainActivity.this, forHome, seconds);
-                    tvInterval.setText(slotIntervalDisplay(forHome));
-                    refreshSlotCards();
-                })
+                .setPositiveButton(R.string.confirm, (dialog, which) -> onPicked.accept(
+                        (hourPicker.getValue() * 60 + minutePicker.getValue() * 15) * 60))
                 .setNegativeButton(R.string.cancel, null)
                 .show();
     }
@@ -4927,23 +5048,27 @@ public class MainActivity extends AppCompatActivity {
 
         private final List<LibraryStore.Library> libs;
         private final boolean forHome;
-        // 打开列表时的占位库：整个列表的勾都按它画，不必每行重读 prefs
+        private final boolean copyHome;
+        // 打开列表时草稿里的占位库：整个列表的勾都按它画，不必每行重读 prefs
         private final String liveId;
 
-        SlotLibPickerAdapter(List<LibraryStore.Library> libs, boolean forHome) {
+        SlotLibPickerAdapter(List<LibraryStore.Library> libs, boolean forHome,
+                String liveId, boolean copyHome) {
             this.libs = libs;
             this.forHome = forHome;
-            this.liveId = LibraryStore.slotLibId(MainActivity.this, forHome);
+            this.liveId = liveId;
+            this.copyHome = copyHome;
         }
 
         @Override
         public int getCount() {
-            return libs.size() + 1;
+            return libs.size() + 1 + (copyHome ? 1 : 0);
         }
 
         @Override
         public Object getItem(int position) {
-            return position == 0 ? null : libs.get(position - 1);
+            int noneIndex = copyHome ? 1 : 0;
+            return position <= noneIndex ? null : libs.get(position - noneIndex - 1);
         }
 
         @Override
@@ -4961,14 +5086,23 @@ public class MainActivity extends AppCompatActivity {
             TextView sub = row.findViewById(R.id.tv_pick_sub);
             ImageView thumb = row.findViewById(R.id.img_pick_thumb);
             View check = row.findViewById(R.id.iv_pick_check);
-            if (position == 0) {
+            row.setAlpha(1f);
+            if (copyHome && position == 0) {
+                name.setText(R.string.slot_copy_home);
+                sub.setText(R.string.slot_copy_home_sub);
+                bindThumb(thumb, null, R.drawable.ic_copy, 10);
+                check.setVisibility(View.INVISIBLE);
+                return row;
+            }
+            int noneIndex = copyHome ? 1 : 0;
+            if (position == noneIndex) {
                 name.setText(R.string.slot_lib_none);
                 sub.setText(R.string.slot_none_sub);
                 bindThumb(thumb, null, R.drawable.ic_tab_wallpaper, 10);
                 check.setVisibility(liveId == null ? View.VISIBLE : View.INVISIBLE);
                 return row;
             }
-            LibraryStore.Library lib = libs.get(position - 1);
+            LibraryStore.Library lib = libs.get(position - noneIndex - 1);
             name.setText(lib.name);
             int count = WallpaperStore.loadByLib(MainActivity.this, lib.id).size();
             sub.setText(LibraryStore.isAll(lib.id)

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 面板右上角「保存」的底：浅蓝一档（复用切换日志「手动」角标那对浅蓝/深蓝，深浅色各一档），
+     与胶囊选中滑块的实心蓝差一整档明度，同屏不撞色。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/log_manual_bg" />
+    <corners android:radius="999dp" />
+</shape>

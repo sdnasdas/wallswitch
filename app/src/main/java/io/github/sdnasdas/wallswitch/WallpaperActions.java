@@ -47,12 +47,14 @@ final class WallpaperActions {
         if (lib == null) {
             return;
         }
-        CharSequence[] options = a.getResources().getTextArray(R.array.design_apply_targets);
+        CharSequence[] allOptions = a.getResources().getTextArray(R.array.design_apply_targets);
+        boolean pro = ProGate.isPro(a);
+        CharSequence[] options = pro ? allOptions : new CharSequence[]{allOptions[2]};
         new AppAlertDialogBuilder(a)
                 .setTitle(R.string.design_set_wallpaper)
                 .setItems(options, (dialog, which) -> {
-                    boolean home = which != 1;
-                    boolean lock = which != 0;
+                    boolean home = !pro || which != 1;
+                    boolean lock = !pro || which != 0;
                     if (!a.ensureTakeoverForScope(home)) {
                         return;
                     }
@@ -83,13 +85,22 @@ final class WallpaperActions {
         a.settingWallpaper = true;
         a.findViewById(R.id.btn_detail_home).setEnabled(false);
         Context app = a.getApplicationContext();
+        boolean followHome = Switcher.lockFollowsHome(app);
+        if (followHome) {
+            home = true;
+            lock = false;
+        }
+        final boolean applyHome = home;
+        final boolean applyLock = lock;
         new Thread(() -> {
             StringBuilder result = new StringBuilder();
-            for (boolean forHome : new boolean[]{true, false}) {
-                if (forHome ? !home : !lock) {
+            boolean[] faces = followHome ? new boolean[]{true} : new boolean[]{true, false};
+            for (boolean forHome : faces) {
+                if (forHome ? !applyHome : !applyLock) {
                     continue;
                 }
-                String scope = a.getString(forHome ? R.string.now_scope_home : R.string.now_scope_lock);
+                String scope = a.getString(followHome ? R.string.design_scope_both
+                        : forHome ? R.string.now_scope_home : R.string.now_scope_lock);
                 if (LibraryStore.get(app, libId) == null || WallpaperStore.get(app, item.id) == null) {
                     result.append(scope).append(a.getString(R.string.design_apply_missing)).append('\n');
                     continue;

@@ -38,6 +38,8 @@ public class LibraryStore {
     public static final String KEY_CURRENT_LIB = "current_lib";
     // 控制台小组件当前操控哪一面（缺省 = 桌面）。纯显示态：翻档不碰槽位、不碰定时、不上屏
     private static final String KEY_WIDGET_SCOPE_HOME = "widget_scope_home";
+    // 锁屏是否跟随桌面（PRO 可手动切换；免费态强制为 true，但不改写这份偏好）
+    private static final String KEY_LOCK_FOLLOW_HOME = "slot_lock_follow_home";
     // 切换模式取值
     public static final String MODE_ORDER = "order";
     public static final String MODE_RANDOM = "random";
@@ -324,6 +326,23 @@ public class LibraryStore {
         return forHome ? "slot_home" : "slot_lock";
     }
 
+    /** 锁屏当前是否跟随桌面：免费态强制开启，PRO 态读取用户选择。 */
+    public static boolean isLockFollowingHome(Context ctx) {
+        return !ProGate.isPro(ctx)
+                || ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .getBoolean(KEY_LOCK_FOLLOW_HOME, false);
+    }
+
+    /** 写锁屏跟随开关；免费态不允许关闭。调度与上屏由调用方随后统一应用。 */
+    public static void setLockFollowingHome(Context ctx, boolean follow) {
+        if (!ProGate.isPro(ctx) && !follow) {
+            return;
+        }
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_LOCK_FOLLOW_HOME, follow)
+                .apply();
+    }
+
     private static int clampInterval(int seconds) {
         return Math.max(MIN_INTERVAL_SECONDS, seconds);
     }
@@ -492,12 +511,15 @@ public class LibraryStore {
      * 所以状态不一致是摆在明面上的，不是暗地里的。
      */
     public static boolean widgetScopeHome(Context ctx) {
-        return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return Switcher.lockFollowsHome(ctx) || ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getBoolean(KEY_WIDGET_SCOPE_HOME, true);
     }
 
-    /** 翻面（只写这一个 key，刷小组件由调用方做）。 */
+    /** 翻面（只写这一个 key，刷小组件由调用方做）；免费态固定桌面但保留原偏好。 */
     public static void setWidgetScopeHome(Context ctx, boolean forHome) {
+        if (!forHome && Switcher.lockFollowsHome(ctx)) {
+            return;
+        }
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_WIDGET_SCOPE_HOME, forHome).apply();
     }

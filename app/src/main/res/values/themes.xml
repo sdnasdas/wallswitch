@@ -194,6 +194,22 @@
         <item name="android:focusable">true</item>
     </style>
 
+    <!-- 一面设置面板右上角的「保存」：浅蓝底 + 深蓝字，与胶囊选中滑块的实心蓝差一整档明度。
+         色值复用切换日志「手动」角标那一对（log_manual_bg / log_manual_fg，深浅色各一档），不新增色值。 -->
+    <style name="Widget.Ws.SaveButton" parent="">
+        <item name="android:background">@drawable/save_pill_bg</item>
+        <item name="android:textColor">@color/log_manual_fg</item>
+        <item name="android:textAppearance">?attr/textAppearanceLabelLarge</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
     <!-- 库内多选「更多」菜单的一行：图标 + 文字，48dp 高 -->
     <style name="Widget.Ws.SelectionMoreRow" parent="">
         <item name="android:layout_width">match_parent</item>

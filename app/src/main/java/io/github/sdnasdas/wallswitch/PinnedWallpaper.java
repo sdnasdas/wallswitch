@@ -169,6 +169,9 @@ public class PinnedWallpaper {
             return false;
         }
         for (boolean forHome : new boolean[]{true, false}) {
+            if (!forHome && Switcher.lockFollowsHome(ctx)) {
+                continue;
+            }
             if (!LibraryStore.ownsScope(ctx, libId, forHome)) {
                 return false;
             }
@@ -205,8 +208,12 @@ public class PinnedWallpaper {
         // 不这么办会留一处隐患 —— 「钉住 → 把那张删了 → 指针被自动推进到库里下一张 → canUndo 变 false」
         // 之后旧快照就再也无人覆盖，往后每一次钉住的撤回都会退到一段不相干的历史上。
         writeUndoSnapshot(ctx);
+        boolean followHome = Switcher.lockFollowsHome(ctx);
         // 槽位必须先换过去：setCurrent 开头查 ownsScope，没换过去它直接返回 false、什么屏都不上
         for (boolean forHome : new boolean[]{true, false}) {
+            if (!forHome && followHome) {
+                continue;
+            }
             if (!LibraryStore.ownsScope(ctx, libId, forHome)) {
                 LibraryStore.setSlotLib(ctx, forHome, libId);
             }
@@ -216,12 +223,14 @@ public class PinnedWallpaper {
             return error == null ? "not_applied" : error;
         }
         String notice = null;
-        if (!Switcher.setCurrent(ctx, libId, wpId, false)) {
+        if (!followHome && !Switcher.setCurrent(ctx, libId, wpId, false)) {
             // 不回滚：桌面已经在这张上了，退回上一张反而更难解释；两面照旧停住
             notice = ERROR_LOCK_NOT_APPLIED;
         }
         TimerScheduler.setPaused(ctx, true, true);
-        TimerScheduler.setPaused(ctx, false, true);
+        if (!followHome) {
+            TimerScheduler.setPaused(ctx, false, true);
+        }
         return notice;
     }
 
@@ -248,7 +257,11 @@ public class PinnedWallpaper {
             return null;
         }
         String notice = null;
+        boolean followHome = Switcher.lockFollowsHome(ctx);
         for (boolean forHome : new boolean[]{true, false}) {
+            if (!forHome && followHome) {
+                continue;
+            }
             JSONObject face = undo.optJSONObject(forHome ? FACE_HOME : FACE_LOCK);
             if (face != null) {
                 String one = restoreFace(ctx, face, forHome);
@@ -256,6 +269,9 @@ public class PinnedWallpaper {
                     notice = one;
                 }
             }
+        }
+        if (followHome && !Switcher.syncLockToHome(ctx)) {
+            notice = ERROR_LOCK_NOT_APPLIED;
         }
         prefs(ctx).edit().remove(KEY_UNDO).apply();
         WidgetProvider.updateWidget(ctx);

@@ -237,6 +237,9 @@ public class LibPickerActivity extends AppCompatActivity {
      */
     private void apply(final String newId, final boolean forHome) {
         final Context app = getApplicationContext();
+        if (!forHome && Switcher.lockFollowsHome(app)) {
+            return;
+        }
         new Thread(() -> {
             boolean needActivate = false;
             try {

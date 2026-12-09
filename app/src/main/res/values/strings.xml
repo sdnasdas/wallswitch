@@ -192,6 +192,8 @@
     <!-- 壁纸应用失败的具体原因（定时状态行/手动切换/小组件提示共用） -->
     <string name="status_decode_failed">图片解码失败，已跳过</string>
     <string name="status_not_applied">系统未应用新壁纸（可能被主题/杂志锁屏/省电策略拦截）</string>
+    <string name="status_lock_sync_failed">桌面已切换，但锁屏同步失败（可能被主题/杂志锁屏/省电策略拦截）</string>
+    <string name="status_lock_follows_home">锁屏正在跟随桌面，不能单独切换</string>
 
     <!-- v2.0：引擎模式（动态壁纸直渲，借鉴 Muzei：不走系统静态壁纸链路，根治"幽灵图"） -->
     <string name="engine_toggle">启用动态壁纸引擎</string>
@@ -370,6 +372,15 @@
     <string name="slot_lib_label">壁纸库</string>
     <string name="slot_lib_none">不切换（清空本范围）</string>
     <string name="slot_pick_lib_title">选择壁纸库</string>
+    <string name="slot_copy_home">复制桌面</string>
+    <string name="slot_copy_home_sub">复制桌面的库、模式、触发方式、间隔和时段规则</string>
+    <string name="slot_lock_follow_title">跟随桌面</string>
+    <string name="slot_lock_follow_summary">开启后锁屏配置保留但暂停编辑，随桌面一起切换</string>
+    <!-- 一面设置面板：草稿 + 保存（改动只在内存里，点保存才落库） -->
+    <string name="save">保存</string>
+    <string name="slot_unsaved_title">配置还没保存</string>
+    <string name="slot_unsaved_msg">这一面的配置有改动没保存，关掉面板就丢了。</string>
+    <string name="slot_unsaved_discard">不保存</string>
     <string name="slot_none_sub">该范围不再自动切换壁纸</string>
     <string name="slot_every_prefix">每 </string>
     <!-- 选完库的二次确认：中性提示（不再做「冲突」告警式弹窗） -->

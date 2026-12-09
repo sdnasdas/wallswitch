@@ -119,6 +119,10 @@ public class TimerScheduler {
      * 钉住那段时间本该切图却没切，撤回要把已经走掉的那半截倒计时接回来，而不是白送一整轮。
      */
     private static void scheduleInternal(Context ctx, boolean forHome, boolean force, long firstDelayMillis) {
+        if (!forHome && Switcher.lockFollowsHome(ctx)) {
+            cancelScope(ctx, forHome);
+            return;
+        }
         String libId = LibraryStore.slotLibId(ctx, forHome);
         // 暂停的那一面一律撤任务：不撤的话，每次回应用的 scheduleAll 会把刚撤掉的定时又排回来，
         // 暂停等于没生效（比"到点跳过"更省 —— 暂停期间连一次唤醒都没有）
@@ -181,6 +185,10 @@ public class TimerScheduler {
      * @return 重排后的下次触发时刻（毫秒），该范围没库可重排时 -1
      */
     public static long restartScope(Context ctx, boolean forHome, String logTag) {
+        if (!forHome && Switcher.lockFollowsHome(ctx)) {
+            cancelScope(ctx, forHome);
+            return -1L;
+        }
         String libId = LibraryStore.slotLibId(ctx, forHome);
         if (libId == null || libId.isEmpty()) {
             // 这个范围本来就没排定，没什么可重排的
@@ -219,6 +227,10 @@ public class TimerScheduler {
      * 继续 = 从这一刻重新起算一整轮。两面的暂停各管各的。
      */
     public static void setPaused(Context ctx, boolean forHome, boolean paused) {
+        if (!forHome && Switcher.lockFollowsHome(ctx)) {
+            cancelScope(ctx, forHome);
+            return;
+        }
         LibraryStore.setSlotPaused(ctx, forHome, paused);
         if (paused) {
             cancelScope(ctx, forHome);
@@ -249,6 +261,10 @@ public class TimerScheduler {
      * <p>暂停中的那一面不走这里（没有「下次」可言），由调用方 {@link #cancelScope}。
      */
     public static void restoreSchedule(Context ctx, boolean forHome, long lastRunMillis, long triggerMillis) {
+        if (!forHome && Switcher.lockFollowsHome(ctx)) {
+            cancelScope(ctx, forHome);
+            return;
+        }
         long remaining = triggerMillis - System.currentTimeMillis();
         if (triggerMillis <= 0 || remaining <= 0) {
             restartScope(ctx, forHome, null);
@@ -317,6 +333,9 @@ public class TimerScheduler {
      * （下次触发时间、结果、小组件刷新）。返回是否成功上屏。
      */
     public static boolean runNow(Context ctx, boolean forHome) {
+        if (!forHome && Switcher.lockFollowsHome(ctx)) {
+            return false;
+        }
         String libId = LibraryStore.slotLibId(ctx, forHome);
         if (libId == null || libId.isEmpty()) {
             return false;
@@ -430,6 +449,9 @@ public class TimerScheduler {
         }
         boolean did = false;
         for (boolean forHome : new boolean[]{true, false}) {
+            if (!forHome && Switcher.lockFollowsHome(ctx)) {
+                continue;
+            }
             // 事件档（回桌面 / 灭屏）没有「定时那一轮」可补：它由事件驱动，跳过
             if (LibraryStore.isEventTrigger(ctx, forHome)) {
                 continue;
@@ -470,6 +492,9 @@ public class TimerScheduler {
         // 回调在后台线程执行，统一改用 Application Context，避免长期持有 Activity
         final Context app = ctx.getApplicationContext();
         for (boolean forHome : new boolean[]{true, false}) {
+            if (!forHome && Switcher.lockFollowsHome(ctx)) {
+                continue;
+            }
             if (LibraryStore.slotLibId(app, forHome) == null) {
                 continue;
             }
@@ -484,6 +509,9 @@ public class TimerScheduler {
 
     /** WorkManager 查询回调（后台线程）：ENQUEUED/RUNNING 时取其最早可运行时间，否则重新排定。 */
     private static void onQueried(Context ctx, boolean forHome, ListenableFuture<List<WorkInfo>> future) {
+        if (!forHome && Switcher.lockFollowsHome(ctx)) {
+            return;
+        }
         boolean enqueued = false;
         long trigger = -1L;
         try {

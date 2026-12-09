@@ -66,6 +66,10 @@ public class LibScheduler {
      * 闸门：槽位没库 / 暂停中 / 没有配置 → 撤任务（暂停期间零唤醒，与定时档同一口径）。
      */
     public static void reschedule(Context ctx, boolean forHome) {
+        if (!forHome && Switcher.lockFollowsHome(ctx)) {
+            cancel(ctx, forHome);
+            return;
+        }
         List<LibScheduleStore.Rule> rules = LibScheduleStore.load(ctx, forHome);
         String libId = LibraryStore.slotLibId(ctx, forHome);
         if (rules.isEmpty() || libId == null || libId.isEmpty()
@@ -138,6 +142,9 @@ public class LibScheduler {
      * 目标时段不存在 / 槽位没库 / 暂停中 / 本时段已执行 都不动。后台线程调用。
      */
     private static boolean applySchedule(Context ctx, boolean forHome) {
+        if (!forHome && Switcher.lockFollowsHome(ctx)) {
+            return false;
+        }
         long now = System.currentTimeMillis();
         String target = LibScheduleStore.currentLibId(ctx, forHome,
                 LibScheduleStore.minutesOfDay(now));

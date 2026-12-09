@@ -122,6 +122,9 @@ public class StatusNotifier {
 
     /** 三颗键当前作用的那一面（true = 桌面）。会自愈：存的那一面已经没库、另一面有 → 挪过去并落盘。 */
     public static boolean currentScope(Context ctx) {
+        if (Switcher.lockFollowsHome(ctx)) {
+            return true;
+        }
         SharedPreferences sp = prefs(ctx);
         boolean forHome = sp.getBoolean(KEY_SCOPE_HOME, true);
         if (LibraryStore.slotLib(ctx, forHome) == null && LibraryStore.slotLib(ctx, !forHome) != null) {
@@ -133,6 +136,9 @@ public class StatusNotifier {
 
     /** 翻作用面。另一面没设库时什么都不做——那颗角标点下去没得切，就保持原样，不做假动作。 */
     public static void toggleScope(Context ctx) {
+        if (Switcher.lockFollowsHome(ctx)) {
+            return;
+        }
         boolean next = !currentScope(ctx);
         if (LibraryStore.slotLib(ctx, next) == null) {
             return;

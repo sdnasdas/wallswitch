@@ -126,14 +126,17 @@ public final class TakeoverManager {
      */
     public static int apply(Context ctx) {
         LibraryStore.Library homeLib = LibraryStore.slotLib(ctx, true);
-        LibraryStore.Library lockLib = LibraryStore.slotLib(ctx, false);
 
         // ---- 桌面：有启用库但引擎未激活 → 请用户去系统选择器确认 ----
         if (homeLib != null && !isHomeTakenOver(ctx)) {
             return RESULT_NEED_ACTIVATION;
         }
 
-        // ---- 锁屏：有锁屏库就设成那张；没有就不动（引擎已盖住锁屏） ----
+        // ---- 锁屏：免费态跟随桌面当前成品图；PRO 态才读保留的锁屏槽位 ----
+        if (Switcher.lockFollowsHome(ctx)) {
+            return Switcher.syncLockToHome(ctx) ? RESULT_OK : RESULT_NONE;
+        }
+        LibraryStore.Library lockLib = LibraryStore.slotLib(ctx, false);
         if (lockLib != null) {
             return applyLock(ctx, lockLib) ? RESULT_OK : RESULT_NONE;
         }
@@ -149,6 +152,9 @@ public final class TakeoverManager {
      * 含解码与系统调用，调用方放后台线程。
      */
     static boolean applyLockOnly(Context ctx) {
+        if (Switcher.lockFollowsHome(ctx)) {
+            return Switcher.syncLockToHome(ctx);
+        }
         LibraryStore.Library lockLib = LibraryStore.slotLib(ctx, false);
         return lockLib != null && applyLock(ctx, lockLib);
     }

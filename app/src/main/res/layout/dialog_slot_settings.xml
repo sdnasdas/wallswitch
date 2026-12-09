@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 一面（桌面 / 锁屏）的设置底部面板：点此刻页那一面的预览图打开。
-     壁纸库（点开带缩略图的选库列表）、顺序/随机、触发方式（定时 / 回桌面或灭屏）、
-     切换间隔（定时档，时/分滚轮）或最小间隔（事件档，分钟滚轮）、暂停，
-     底部「不再使用此面」= 清空这一面（原来选库列表第 0 项那条，留着它也行，这里给个显眼的出口）。
-     改动即保存。 -->
+<!-- 一面（桌面 / 锁屏）的设置底部面板：点此刻页那一面的规则行打开。
+     壁纸库（点开带缩略图的选库列表，第 0 项「不切换」= 清空这一面）、顺序/随机、
+     触发方式（定时 / 回桌面或灭屏）、切换间隔（定时档，时/分滚轮）或最小间隔（事件档，分钟滚轮）、
+     按时段换库（二级面板）。
+     五项都只在内存草稿里改，点右上角「保存」才落库；没保存就关面板会弹一次提示。 -->
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -22,11 +22,66 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
-        <TextView
-            android:id="@+id/tv_sheet_title"
-            android:layout_width="wrap_content"
+        <!-- 标题 + 右上角「保存」：保存是这一面唯一落库的动作，所以放在标题行、不占底部 -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textAppearance="?attr/textAppearanceTitleLarge" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_sheet_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textAppearance="?attr/textAppearanceTitleLarge" />
+
+            <TextView
+                android:id="@+id/btn_slot_save"
+                style="@style/Widget.Ws.SaveButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="12dp"
+                android:text="@string/save" />
+        </LinearLayout>
+
+        <!-- 仅锁屏显示：跟随桌面开启后，下面保留的配置只读、不参与调度 -->
+        <LinearLayout
+            android:id="@+id/row_lock_follow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/slot_lock_follow_title"
+                    android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/slot_lock_follow_summary"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switch_lock_follow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
@@ -232,67 +287,5 @@
                 app:tint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
 
-        <!-- 暂停这一面：只停自动切换，不清空壁纸库，也不等于关闭接管 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:gravity="center_vertical"
-            android:minHeight="56dp"
-            android:orientation="horizontal">
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/design_pause_switch"
-                    android:textAppearance="?attr/textAppearanceBodyLarge" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/design_pause_summary"
-                    android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-            </LinearLayout>
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/sw_slot_pause"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:contentDescription="@string/design_pause_switch" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btn_slot_clear"
-                style="?attr/borderlessButtonStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/slot_clear"
-                android:textColor="?attr/colorError" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
-
-            <Button
-                android:id="@+id/btn_slot_done"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/done" />
-        </LinearLayout>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

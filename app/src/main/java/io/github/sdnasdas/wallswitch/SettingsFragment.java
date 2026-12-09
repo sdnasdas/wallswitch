@@ -195,9 +195,11 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         click("update_source", this::pickUpdateSource);
         toggle("auto_update", on -> UpdateChecker.setAutoCheck(requireContext(), on));
         click("update", () -> host().onUpdateRowTapped());
-        // 开发期验证开关：关掉即免费态，此刻页立刻换布局
+        // 开发期验证开关：关掉即免费态，立刻撤销锁屏独立调度并同步桌面当前图
         toggle("dev_pro_enabled", on -> {
-            ProGate.setPro(requireContext(), on);
+            Context app = requireContext().getApplicationContext();
+            ProGate.setPro(app, on);
+            new Thread(() -> Switcher.applyScopePolicy(app), "pro-scope-policy").start();
             host().onDevProModeChanged();
         });
     }

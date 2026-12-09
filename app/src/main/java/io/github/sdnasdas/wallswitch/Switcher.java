@@ -79,6 +79,54 @@ public class Switcher {
         return lastError;
     }
 
+    /** 免费态只允许桌面驱动：锁屏配置保留，但不再单独读取或调度。 */
+    public static boolean lockFollowsHome(Context ctx) {
+        return LibraryStore.isLockFollowingHome(ctx);
+    }
+
+    /**
+     * 把桌面当前成品图同步写进锁屏。只碰系统锁屏存档，不改锁屏槽位、进度或定时配置。
+     * 桌面切图、免费态开关与重启自愈都走这里，保证两面用的是同一个图片 id。
+     */
+    public static synchronized boolean syncLockToHome(Context ctx) {
+        if (!lockFollowsHome(ctx)) {
+            return true;
+        }
+        String libId = LibraryStore.slotLibId(ctx, true);
+        if (libId == null || libId.isEmpty()) {
+            lastError = "lock_sync_failed";
+            return false;
+        }
+        String wallpaperId = getCurrent(ctx, libId, true);
+        File file = wallpaperId == null ? null : WallpaperStore.getFullFile(ctx, wallpaperId);
+        if (file == null || !file.exists()) {
+            List<WallpaperStore.Item> items = WallpaperStore.loadByLib(ctx, libId);
+            if (!items.isEmpty()) {
+                wallpaperId = items.get(0).id;
+                file = WallpaperStore.getFullFile(ctx, wallpaperId);
+            }
+        }
+        boolean applied = file != null && file.exists()
+                && TakeoverManager.setLockFromFile(ctx, file, wallpaperId) != 0;
+        lastError = applied ? null : "lock_sync_failed";
+        return applied;
+    }
+
+    /** 开发用 PRO 开关切换后立即落实作用域策略；锁屏原配置始终保留。 */
+    public static void applyScopePolicy(Context ctx) {
+        if (lockFollowsHome(ctx)) {
+            TimerScheduler.cancelScope(ctx, false);
+            LibScheduler.cancel(ctx, false);
+            syncLockToHome(ctx);
+        } else {
+            TimerScheduler.scheduleAll(ctx);
+            LibScheduler.rescheduleAll(ctx);
+            TakeoverManager.applyLockOnly(ctx);
+        }
+        WidgetProvider.updateWidget(ctx);
+        StatusNotifier.update(ctx);
+    }
+
     /** 生成某库某范围的进度键前缀（LibraryStore 迁移也使用）。 */
     public static String progressBase(String libId, boolean forHome) {
         return "p_" + libId + (forHome ? "_h" : "_l");
@@ -89,6 +137,10 @@ public class Switcher {
      * 库未启用或未覆盖对应范围时不切换。返回是否成功上屏。
      */
     public static boolean next(Context ctx, String libId, boolean forHome) {
+        if (!forHome && lockFollowsHome(ctx)) {
+            lastError = "lock_follows_home";
+            return false;
+        }
         // 「开启接管」关着 = 本 App 不接管系统壁纸：手动切换、定时切换、小组件点按一律不写系统。
         // 这里是所有上屏路径的唯一收口（桌面引擎与锁屏静态存档都在下面），拦一道即可全覆盖。
         if (!TakeoverManager.isEnabled(ctx)) {
@@ -154,6 +206,10 @@ public class Switcher {
      * 守卫与 {@link #next} 一致；返回是否成功上屏。
      */
     public static boolean prev(Context ctx, String libId, boolean forHome) {
+        if (!forHome && lockFollowsHome(ctx)) {
+            lastError = "lock_follows_home";
+            return false;
+        }
         if (!TakeoverManager.isEnabled(ctx)) {
             lastError = "takeover_off";
             return false;
@@ -230,6 +286,10 @@ public class Switcher {
      * 失败原因写进 {@link #lastError()} 供界面提示。
      */
     public static boolean setCurrent(Context ctx, String libId, String wallpaperId, boolean forHome) {
+        if (!forHome && lockFollowsHome(ctx)) {
+            lastError = "lock_follows_home";
+            return false;
+        }
         if (!TakeoverManager.isEnabled(ctx)) {
             lastError = "takeover_off";
             return false;
@@ -283,6 +343,9 @@ public class Switcher {
             // 切图 = 推进指针 + 通知引擎重绘（引擎在后台线程解码并直接画上 Surface）
             WallSwitchService.notifyWallpaperChanged();
             applied = true;
+            if (lockFollowsHome(ctx)) {
+                applied = syncLockToHome(ctx);
+            }
         } else {
             // 锁屏：引擎管不到，只能走这一条静态调用（由 TakeoverManager 统一设置并记下 id）
             applied = TakeoverManager.setLockFromFile(ctx,
@@ -330,7 +393,7 @@ public class Switcher {
             return null;
         }
         boolean home = isSlotCurrent(ctx, true, wallpaperId);
-        boolean lock = isSlotCurrent(ctx, false, wallpaperId);
+        boolean lock = lockFollowsHome(ctx) ? home : isSlotCurrent(ctx, false, wallpaperId);
         boolean pinned = wallpaperId.equals(PinnedWallpaper.wallpaperId(ctx));
         if (!home && !lock && !pinned) {
             return null;
@@ -383,6 +446,9 @@ public class Switcher {
     public static void retargetCurrent(Context ctx, String libId, String fromId, String toId) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         for (boolean forHome : new boolean[]{true, false}) {
+            if (!forHome && lockFollowsHome(ctx)) {
+                continue;
+            }
             String base = progressBase(libId, forHome);
             String current = prefs.getString(base + "_current", null);
             if (current == null || !current.equals(fromId)) {
@@ -442,6 +508,9 @@ public class Switcher {
     private static void reapplyOne(Context ctx, String libId, String wallpaperId) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         for (boolean forHome : new boolean[]{true, false}) {
+            if (!forHome && lockFollowsHome(ctx)) {
+                continue;
+            }
             String current = getCurrent(ctx, libId, forHome);
             if (current == null || !current.equals(wallpaperId)) {
                 continue;
@@ -463,6 +532,9 @@ public class Switcher {
                     if (WallSwitchService.isActive(ctx)) {
                         // 引擎每次绘制都重新解码文件，通知即可
                         WallSwitchService.notifyWallpaperChanged();
+                        if (lockFollowsHome(ctx)) {
+                            syncLockToHome(ctx);
+                        }
                     }
                 } else {
                     // 系统里存的是那次写进去的字节副本，改文件不会自己跟上，必须重设一次
@@ -661,6 +733,12 @@ public class Switcher {
         if ("not_applied".equals(code)) {
             return ctx.getString(R.string.status_not_applied);
         }
+        if ("lock_sync_failed".equals(code)) {
+            return ctx.getString(R.string.status_lock_sync_failed);
+        }
+        if ("lock_follows_home".equals(code)) {
+            return ctx.getString(R.string.status_lock_follows_home);
+        }
         if ("takeover_off".equals(code)) {
             return ctx.getString(R.string.status_takeover_off);
         }
@@ -848,6 +926,9 @@ public class Switcher {
      * 通话中的熄屏（贴脸）由调用方先挡掉。夜间过滤在 {@link #next} 内部同样生效，被滤空时静默不切。
      */
     public static boolean switchOnScreenOff(Context ctx) {
+        if (lockFollowsHome(ctx)) {
+            return false;
+        }
         String libId = LibraryStore.slotLibId(ctx, false);
         if (libId == null || libId.isEmpty() || LibraryStore.slotPaused(ctx, false)
                 || !TakeoverManager.isEnabled(ctx)) {

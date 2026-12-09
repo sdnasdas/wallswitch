@@ -87,7 +87,7 @@ public class WidgetProvider extends AppWidgetProvider {
                 TimerScheduler.restartScope(app, true);
             }
         }
-        LibraryStore.Library lock = LibraryStore.slotLib(app, false);
+        LibraryStore.Library lock = Switcher.lockFollowsHome(app) ? null : LibraryStore.slotLib(app, false);
         if (lock != null) {
             attempted = true;
             boolean switched = Switcher.next(app, lock.id, false);

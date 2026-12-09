@@ -60,6 +60,10 @@ final class ScreenOffTrigger {
     }
 
     private static void onScreenOff(Context ctx) {
+        // 免费态锁屏跟随桌面，不读取保留的灭屏切换配置
+        if (Switcher.lockFollowsHome(ctx)) {
+            return;
+        }
         // 只有锁屏选了「灭屏时切换」才动；其余档位这条监听什么都不做（零开销）
         if (!LibraryStore.TRIGGER_SCREEN_OFF.equals(LibraryStore.scopeTriggerMode(ctx, false))) {
             return;
