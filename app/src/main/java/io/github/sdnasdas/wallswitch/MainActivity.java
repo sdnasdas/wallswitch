@@ -208,6 +208,9 @@ public class MainActivity extends AppCompatActivity {
     // ---- 此刻（整屏壁纸舞台） ----
     private StageViews stageViews;
     private StageBackdrop stageBackdrop;
+    private GlassSource stageSource;
+    private View stageMoreOverlay;
+    private StageGlassView stageMoreGlass;
     private final List<StageGlassView> stageGlass = new ArrayList<>();
     /** 舞台现在展示哪一面：PRO 态跟着左上角那枚胶囊走，免费态恒为桌面。 */
     private boolean stageForHome = true;
@@ -464,6 +467,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onStop() {
+        dismissStageMore();
         // 退到后台后未完成的定位/平滑滚动不留到下一次恢复再猜。
         clearPendingLocate();
         if (wallpaperAdapter != null) {
@@ -475,7 +479,8 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        // 「更多」菜单开着时重建（切深色、改字号）不能留下挂在旧窗口上的 PopupWindow
+        // 菜单开着时重建（切深色、改字号）不能留下挂在旧窗口上的浮层 / PopupWindow。
+        dismissStageMore();
         dismissSelectionMore();
         clearPendingLocate();
         if (wallpaperAdapter != null) {
@@ -723,10 +728,13 @@ public class MainActivity extends AppCompatActivity {
             showTab(item.getItemId(), true);
             return true;
         });
-        // 在库详情里再点一次「图库」= 回库卡片网格
+        // 已选中项再次点击：图库回库列表；此刻切换首页当前展示的作用面。
+        // 从其他页切回此刻走 OnItemSelected，不会触发这里，因此不会误切作用面。
         bottomNav.setOnItemReselectedListener(item -> {
             if (item.getItemId() == R.id.nav_gallery && libraryOpen) {
                 closeLibrary();
+            } else if (item.getItemId() == R.id.nav_now && currentTab == R.id.nav_now) {
+                selectStageFace(!stageForHome);
             }
         });
         bottomNav.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -739,6 +747,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showTab(int id, boolean animate) {
+        dismissStageMore();
         if (currentTab != id) {
             log.cancelPendingOpen();
             if (settingsSecondaryKey != null) {
@@ -1112,6 +1121,10 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (stageMoreOverlay != null) {
+                    dismissStageMore();
+                    return;
+                }
                 if (stageImmersive) {
                     setStageImmersive(false);
                     return;
@@ -1376,7 +1389,8 @@ public class MainActivity extends AppCompatActivity {
     /** 此刻页的整屏舞台：成品图 + 浮在上面的顶栏、展签与控制键（PRO 态可在桌面 / 锁屏两面之间切换）。 */
     private final class StageViews {
         final ImageView image, blur, fading;
-        final View top, faceFree, facePro, segHome, segLock, log, more, edit, bottom, guide;
+        final View top, bottom, scrimTop, scrimBottom, faceFree, facePro, segHome, segLock,
+                log, more, edit, guide;
         final ImageButton prev, pause, nextBtn;
         final TextView lib, rule, nextAbs, nextRel;
 
@@ -1385,6 +1399,9 @@ public class MainActivity extends AppCompatActivity {
             blur = root.findViewById(R.id.img_stage_blur);
             fading = root.findViewById(R.id.img_stage_prev);
             top = root.findViewById(R.id.stage_top);
+            bottom = root.findViewById(R.id.stage_bottom);
+            scrimTop = root.findViewById(R.id.stage_scrim_top);
+            scrimBottom = root.findViewById(R.id.stage_scrim_bottom);
             faceFree = root.findViewById(R.id.face_free);
             facePro = root.findViewById(R.id.face_pro);
             segHome = root.findViewById(R.id.seg_home);
@@ -1392,7 +1409,6 @@ public class MainActivity extends AppCompatActivity {
             log = root.findViewById(R.id.btn_stage_log);
             more = root.findViewById(R.id.btn_stage_more);
             edit = root.findViewById(R.id.btn_stage_edit);
-            bottom = root.findViewById(R.id.stage_bottom);
             guide = root.findViewById(R.id.card_guide);
             prev = root.findViewById(R.id.btn_stage_prev);
             pause = root.findViewById(R.id.btn_stage_pause);
@@ -1408,7 +1424,7 @@ public class MainActivity extends AppCompatActivity {
         stageViews = new StageViews(pageNow);
         stageBackdrop = new StageBackdrop(pageNow);
         collectStageGlass(pageNow);
-        GlassSource stageSource = pageNow.findViewById(R.id.stage_source);
+        stageSource = pageNow.findViewById(R.id.stage_source);
         for (StageGlassView glass : stageGlass) {
             glass.setBackdrop(stageBackdrop);
             glass.setSource(stageSource);
@@ -1435,6 +1451,55 @@ public class MainActivity extends AppCompatActivity {
         // 整屏长按保留给老用户：与规则行同一个「切换配置」面板
         stageViews.image.setOnLongClickListener(v -> {
             showSlotSettingsSheet(stageFace());
+            return true;
+        });
+        // 单击、长按与上滑统一走手势识别：手指划过触摸阈值后不再算单击，
+        // 明显上滑则打开配置面板，避免随手一划就进入纯享模式。
+        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        final int swipeDistance = Math.max(dp(64), touchSlop * 2);
+        android.view.GestureDetector stageGestures = new android.view.GestureDetector(this,
+                new android.view.GestureDetector.SimpleOnGestureListener() {
+                    private boolean handled;
+
+                    @Override
+                    public boolean onDown(MotionEvent e) {
+                        handled = false;
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onSingleTapUp(MotionEvent e) {
+                        if (!handled) {
+                            stageViews.image.performClick();
+                        }
+                        return true;
+                    }
+
+                    @Override
+                    public void onLongPress(MotionEvent e) {
+                        if (!handled) {
+                            handled = true;
+                            stageViews.image.performLongClick();
+                        }
+                    }
+
+                    @Override
+                    public boolean onScroll(MotionEvent e1, MotionEvent e2,
+                            float distanceX, float distanceY) {
+                        if (handled || e1 == null || e2 == null) {
+                            return true;
+                        }
+                        float dx = e2.getX() - e1.getX();
+                        float up = e1.getY() - e2.getY();
+                        if (up >= swipeDistance && up > Math.abs(dx) * 1.25f) {
+                            handled = true;
+                            showSlotSettingsSheet(stageFace());
+                        }
+                        return true;
+                    }
+                });
+        stageViews.image.setOnTouchListener((v, event) -> {
+            stageGestures.onTouchEvent(event);
             return true;
         });
         stageViews.lib.setOnClickListener(v -> openScopeLibrary(stageFace()));
@@ -1594,11 +1659,14 @@ public class MainActivity extends AppCompatActivity {
         stageViews.top.setVisibility(stageImmersive ? View.GONE : View.VISIBLE);
         stageViews.log.setVisibility(plain ? View.VISIBLE : View.GONE);
         stageViews.bottom.setVisibility(plain ? View.VISIBLE : View.GONE);
+        stageViews.scrimTop.setVisibility(stageImmersive ? View.GONE : View.VISIBLE);
+        stageViews.scrimBottom.setVisibility(stageImmersive ? View.GONE : View.VISIBLE);
         stageViews.edit.setVisibility(stageImmersive ? View.VISIBLE : View.GONE);
     }
 
     /** 进/出沉浸全屏：只留壁纸与编辑键，底栏胶囊也一并收起（底部不再留系统栏内边距）。 */
     private void setStageImmersive(boolean on) {
+        dismissStageMore();
         if (stageImmersive == on) {
             return;
         }
@@ -1759,32 +1827,86 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** 「⋯」：快捷设置与一键设置两项（都是低频动作，不占首页）；菜单往按钮上方弹，不往下压住展签。 */
+    /** 「⋯」：快捷设置与一键设置两项；同窗口玻璃浮层往按钮上方弹，不往下压住展签。 */
     private void showStageMore() {
-        View content = getLayoutInflater().inflate(R.layout.popup_stage_more, null);
+        if (stageMoreOverlay != null) {
+            dismissStageMore();
+            return;
+        }
+        ViewGroup root = findViewById(R.id.app_root);
+        StageGlassView glass = new StageGlassView(this);
+        glass.setOrientation(LinearLayout.VERTICAL);
+        glass.setCornerRadiusPx(dp(18));
+        glass.setClickable(true);
+        glass.setElevation(dp(8));
+
+        View content = getLayoutInflater().inflate(R.layout.popup_stage_more, glass, false);
+        applyStageMoreRowStyle(content.findViewById(R.id.row_quick_set));
+        applyStageMoreRowStyle(content.findViewById(R.id.row_pinned));
+        glass.addView(content);
+        glass.setBackdrop(stageBackdrop);
+        glass.setSource(stageSource);
+
+        content.findViewById(R.id.row_quick_set).setOnClickListener(v -> {
+            dismissStageMore();
+            showQuickSetSheet();
+        });
+        content.findViewById(R.id.row_pinned).setOnClickListener(v -> {
+            dismissStageMore();
+            showPinnedSheet();
+        });
+
         content.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int width = content.getMeasuredWidth();
         int height = content.getMeasuredHeight();
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setClickable(true);
+        overlay.setOnClickListener(v -> dismissStageMore());
+        FrameLayout.LayoutParams menuParams = new FrameLayout.LayoutParams(width, height,
+                Gravity.TOP | Gravity.LEFT);
+        overlay.addView(glass, menuParams);
+        root.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
 
-        PopupWindow popup = new PopupWindow(content, width, height, true);
-        applyPopupMenuStyle(popup);
-        popup.setOutsideTouchable(true);
-        content.findViewById(R.id.row_quick_set).setOnClickListener(v -> {
-            popup.dismiss();
-            showQuickSetSheet();
-        });
-        content.findViewById(R.id.row_pinned).setOnClickListener(v -> {
-            popup.dismiss();
-            showPinnedSheet();
-        });
-
-        // 先量出菜单尺寸，再按绝对坐标摆：底边贴按钮上沿、右沿贴按钮右沿（点下去当帧就弹，不等布局）
+        // 同窗口坐标：底边贴按钮上沿、右沿贴按钮右沿，并为窗口边缘留 8dp。
         int[] pos = new int[2];
+        int[] rootPos = new int[2];
         stageViews.more.getLocationInWindow(pos);
-        int x = Math.max(dp(8), pos[0] + stageViews.more.getWidth() - width);
-        int y = Math.max(dp(8), pos[1] - height);
-        popup.showAtLocation(pageNow, Gravity.TOP | Gravity.LEFT, x, y);
+        root.getLocationInWindow(rootPos);
+        int margin = dp(8);
+        int x = pos[0] - rootPos[0] + stageViews.more.getWidth() - width;
+        int y = pos[1] - rootPos[1] - height;
+        int maxX = Math.max(margin, root.getWidth() - width - margin);
+        int maxY = Math.max(margin, root.getHeight() - height - margin);
+        menuParams.leftMargin = Math.max(margin, Math.min(x, maxX));
+        menuParams.topMargin = Math.max(margin, Math.min(y, maxY));
+        glass.setLayoutParams(menuParams);
+        stageMoreOverlay = overlay;
+        stageMoreGlass = glass;
+    }
+
+    private void applyStageMoreRowStyle(View row) {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(GradientDrawable.RECTANGLE);
+        mask.setCornerRadius(dp(10));
+        mask.setColor(Color.WHITE);
+        row.setBackground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(0x33FFFFFF), null, mask));
+    }
+
+    private void dismissStageMore() {
+        View overlay = stageMoreOverlay;
+        StageGlassView glass = stageMoreGlass;
+        stageMoreOverlay = null;
+        stageMoreGlass = null;
+        if (glass != null) {
+            glass.setSource(null);
+            glass.setBackdrop(null);
+        }
+        if (overlay != null && overlay.getParent() instanceof ViewGroup) {
+            ((ViewGroup) overlay.getParent()).removeView(overlay);
+        }
     }
 
     /** 菜单的底与海拔取主题 popupMenuStyle 里的值，和应用里别的 PopupMenu 一致。 */
@@ -1810,6 +1932,7 @@ public class MainActivity extends AppCompatActivity {
 
     /** 一键设置面板：整行点按是配置入口，右侧开关是执行键（与通知栏那颗同一件事）。 */
     private void showPinnedSheet() {
+        dismissStageMore();
         if (pinnedSheet != null) {
             return;
         }
@@ -1966,6 +2089,7 @@ public class MainActivity extends AppCompatActivity {
      * 应用时若这张不在该面正在用的库里，先把该面的活动库换成它所在的库，再设为当值。
      */
     private void showQuickSetSheet() {
+        dismissStageMore();
         if (quickSheet != null) {
             return;
         }
@@ -3804,13 +3928,25 @@ public class MainActivity extends AppCompatActivity {
     /** 此刻卡的库名入口：保留原来的进库行为，当前这张有效时再追加定位高亮。 */
     private void openScopeLibrary(boolean forHome) {
         String libId = LibraryStore.slotLibId(this, forHome);
-        // 「全部壁纸」没有自己的库详情，沿用原来的设置面板入口。
-        if (libId == null || LibraryStore.isAll(libId)) {
+        if (libId == null) {
             showSlotSettingsSheet(forHome);
             return;
         }
         String wallpaperId = slotThumbId(libId, forHome);
         WallpaperStore.Item item = wallpaperId == null ? null : WallpaperStore.get(this, wallpaperId);
+        // 「全部壁纸」没有自己的库详情：反查当前壁纸的第一个真实归属库并定位。
+        if (LibraryStore.isAll(libId)) {
+            if (item != null) {
+                for (String owner : item.libIds) {
+                    if (!LibraryStore.isAll(owner) && LibraryStore.get(this, owner) != null) {
+                        openLibraryAndLocate(owner, item.id);
+                        return;
+                    }
+                }
+            }
+            showSlotSettingsSheet(forHome);
+            return;
+        }
         if (item != null && item.inLib(libId)) {
             openLibraryAndLocate(libId, item.id);
         } else {

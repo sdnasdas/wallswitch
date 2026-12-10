@@ -78,6 +78,8 @@ public class StageGlassView extends LinearLayout {
     private RenderNode glassNode;
     private RuntimeShader shader;
     private RenderEffect blur;
+    /** 默认 -1：维持圆形 / 胶囊；菜单可指定固定的圆角矩形半径。 */
+    private float cornerRadiusPx = -1f;
     private final Paint blurPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint overlay = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -94,11 +96,11 @@ public class StageGlassView extends LinearLayout {
         // ViewGroup 默认不画自己；玻璃底要画在子图标下面
         setWillNotDraw(false);
         setOrientation(HORIZONTAL);
-        // 着色器在胶囊轮廓外直接回落到背景原图，靠轮廓裁掉；降级路径画的本来就是圆角矩形，不受影响
+        // 着色器在轮廓外直接回落到背景原图，靠轮廓裁掉；降级路径画的本来就是圆角矩形，不受影响
         setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), view.getHeight() / 2f);
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), glassRadius());
             }
         });
         setClipToOutline(true);
@@ -113,9 +115,35 @@ public class StageGlassView extends LinearLayout {
     }
 
     void setSource(GlassSource source) {
+        if (this.source == source) {
+            return;
+        }
+        if (this.source != null) {
+            this.source.removeListener(this);
+        }
         this.source = source;
-        source.setListener(this);
+        if (source != null) {
+            source.setListener(this);
+        }
         invalidate();
+    }
+
+    void setCornerRadiusPx(float radiusPx) {
+        float radius = Math.max(0f, radiusPx);
+        if (cornerRadiusPx == radius) {
+            return;
+        }
+        cornerRadiusPx = radius;
+        if (getWidth() > 0 && getHeight() > 0) {
+            buildGlass(getWidth(), getHeight());
+        }
+        invalidateOutline();
+        invalidate();
+    }
+
+    private float glassRadius() {
+        float radius = cornerRadiusPx < 0f ? getHeight() / 2f : cornerRadiusPx;
+        return Math.min(radius, Math.min(getWidth(), getHeight()) / 2f);
     }
 
     @Override
@@ -135,7 +163,7 @@ public class StageGlassView extends LinearLayout {
         try {
             RuntimeShader s = new RuntimeShader(SHADER);
             s.setFloatUniform("size", w, h);
-            s.setFloatUniform("radius", h / 2f);
+            s.setFloatUniform("radius", glassRadius());
             s.setFloatUniform("band", dp(9));
             s.setFloatUniform("strength", dp(7));
             s.setFloatUniform("tint", Color.red(tint) / 255f, Color.green(tint) / 255f,
@@ -180,7 +208,7 @@ public class StageGlassView extends LinearLayout {
         }
         float inset = dp(0.5f);
         bounds.set(inset, inset, w - inset, h - inset);
-        float radius = bounds.height() / 2f;
+        float radius = glassRadius();
         drawBlurredBackdrop(canvas, w, h, radius);
         canvas.drawRoundRect(bounds, radius, radius, overlay);
         canvas.drawRoundRect(bounds, radius, radius, rim);

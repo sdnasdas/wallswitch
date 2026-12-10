@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 「⋯」菜单的内容：只有快捷设置与一键设置两行。底与海拔由代码从主题的 popupMenuStyle 里取，
-     尽量和应用里别的 PopupMenu 一致；位置由代码按绝对坐标摆（底边贴按钮上沿、右沿贴按钮右沿）。 -->
+<!-- 「⋯」菜单的内容：只有快捷设置与一键设置两行。
+     外层由 MainActivity 包成同窗口 StageGlassView，位置按「更多」按钮上方、右对齐摆放。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
@@ -19,7 +19,8 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:text="@string/design_quick_set_title"
-        android:textAppearance="?android:attr/textAppearanceListItem" />
+        android:textAppearance="?android:attr/textAppearanceListItem"
+        android:textColor="@color/image_ink" />
 
     <TextView
         android:id="@+id/row_pinned"
@@ -32,5 +33,6 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:text="@string/now_pinned_title"
-        android:textAppearance="?android:attr/textAppearanceListItem" />
+        android:textAppearance="?android:attr/textAppearanceListItem"
+        android:textColor="@color/image_ink" />
 </LinearLayout>

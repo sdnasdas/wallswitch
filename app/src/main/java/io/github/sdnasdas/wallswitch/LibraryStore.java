@@ -530,6 +530,14 @@ public class LibraryStore {
      * 变更后重排该范围定时并刷新小组件/常驻通知。
      */
     public static void setSlotLib(Context ctx, boolean forHome, String libId) {
+        setSlotLib(ctx, forHome, libId, true);
+    }
+
+    /**
+     * 同上，logSwitch = false 时不记「换库」那一行日志。「一键设置」钉住时用：换库只是钉住的必经步骤
+     * （引擎只画槽位库的那张），钉住自己会一面记一行「钉住」，再冒一行「换库」反而像用户手动换过库。
+     */
+    public static void setSlotLib(Context ctx, boolean forHome, String libId, boolean logSwitch) {
         String trimmed = libId == null ? "" : libId.trim();
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         SharedPreferences.Editor editor = prefs.edit();
@@ -564,9 +572,11 @@ public class LibraryStore {
             // 换库=该范围换了一张图（上屏由调用方的接管同步去做），所以按「重新起算」同一本账处理；
             // 这一刻新库的指针还没落地，日志里只标库名、不标壁纸标题
             long next = TimerScheduler.restartScope(ctx, forHome, null);
-            Library target = get(ctx, trimmed);
-            SwitchLog.recordSwitchLib(ctx, forHome,
-                    target == null ? "" : target.name, next);
+            if (logSwitch) {
+                Library target = get(ctx, trimmed);
+                SwitchLog.recordSwitchLib(ctx, forHome,
+                        target == null ? "" : target.name, next);
+            }
             // 首次占位 / 换库后把时段边界任务按新配置续上（没配时段时它自查撤掉）
             LibScheduler.reschedule(ctx, forHome);
         }
@@ -576,7 +586,7 @@ public class LibraryStore {
      * 把某一面的槽位原样写回（「一键设置」的撤回用）：只写 prefs，不排程、不记日志、不刷界面。
      *
      * <p>为什么不能用 {@link #setSlotLib}：它末尾带着 restartScope 与一条「换库」标记行，撤回要的是
-     * 「先把四样状态抹回原样，排程由调用方按快照自己决定」（暂停的面要撤任务、在跑的面要接回剩余倒计时），
+     * 「先把四样状态抹回原样，排程由调用方按快照自己决定」（暂停的面退回停住、在跑的面接着走剩下的倒计时），
      * 走 setSlotLib 会把刚退回去的图又重起一轮。libId 传 null = 那一面退回「不切换」的空槽。
      *
      * <p>间隔只在快照里存着非正数（老快照/手改过的 prefs）时不动现值，免得把 0 夹成下限 15 分钟。

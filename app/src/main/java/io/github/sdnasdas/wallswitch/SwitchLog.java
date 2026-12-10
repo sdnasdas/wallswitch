@@ -24,9 +24,12 @@ import java.util.regex.Pattern;
  * 三个数各管一件事，别再互相顶包：
  * <ul>
  *   <li><b>间隔</b> = 距上一条「重置过计时」的记录过了多少分钟。重置计时的有：任何一次上屏
- *       （自动/手动/换库）、改间隔那一次重排；不重置的有：改模式（格子没动）、清空（那是终止）。</li>
+ *       （自动/手动/换库）、改间隔那一次重排、钉住；不重置的有：改模式（格子没动）、清空（那是终止）。
+ *       倒计时被按住过一下再接着走的（暂停 → 继续、钉住 → 撤回）有个例外：那一行「继续」把起算点挪到
+ *       「此刻 − 按住前已经走过的那段」（见 {@link #recordResumed}），所以之后第一条自动切换的「间隔」
+ *       仍等于这张实际停留的时长，被按住的那段时间不算在内。</li>
  *   <li><b>误差</b> = 实际执行时刻 − 当时排定的下次触发时刻（就是小组件上那个「预计」）。只有自动那条算。</li>
- *   <li><b>下次约</b> = 这次操作重排之后的 now + 间隔。手动、换库、改间隔、改模式四类行带。</li>
+ *   <li><b>下次约</b> = 这次操作重排之后的下次触发时刻。手动、换库、改间隔、改模式、继续这几类行带。</li>
  * </ul>
  * 以前两个范围共用一个「上一条时间」，于是桌面刚记一条、锁屏紧接着记一条时，锁屏那行会被算成
  * 「间隔 1 分钟」——看着像 1 分钟切了一张，其实只是日志串了范围（v3.10 起就是这样，不是调度问题）。
@@ -43,12 +46,16 @@ import java.util.regex.Pattern;
  *   05:40  —— 换库「自然」· 距上张走了 67 分 · 下次约 07:10 ——
  *   05:52  —— 改为顺序切换 · 下次约 07:10 不变 ——
  *   07:14  溪谷  （间隔 94分，误差 4分）
- *   07:20  —— 停：桌面槽位已清空 ——
+ *   07:44  —— 钉住「精选」的一张壁纸 · 距上张走了 30 分 · 这一面停住，不再自动换 ——
+ *   08:04  —— 继续 · 下次约 09:04 ——
+ *   09:06  月夜  （间隔 92分，误差 2分）
+ *   09:20  —— 停：桌面槽位已清空 ——
  * </pre>
  * 每个版本段的第一条不带括号（那会儿没有可比的上一条）。
+ * 07:44 到 08:04 那 20 分钟被按住不算：溪谷这一轮走了 30 + 62 = 92 分钟，与下一行的「间隔」对得上。
  *
  * 记录行行尾还藏着一段 {@code [w:<壁纸id> l:<库id>]}：点日志看缩略图时按 id 反查，
- * 壁纸/库改名都不影响。日志窗显示、复制和手动导出前由 {@link #stripRefs} 剥掉，
+ * 壁纸/库改名都不影响（「钉住」那一行也带，点得进去）。日志窗显示、复制和手动导出前由 {@link #stripRefs} 剥掉，
  * 私有文件里留着。
  *
  * 文件写在应用私有目录 {@code files/switch_log_home.txt} / {@code switch_log_lock.txt}；
@@ -122,7 +129,7 @@ public final class SwitchLog {
                 parens = ctx.getString(R.string.log_suffix_gap_only, gap);
             }
         }
-        write(ctx, forHome, now, entryLine(ctx, now, detail, parens), true, wallpaperId, libId);
+        write(ctx, forHome, now, entryLine(ctx, now, detail, parens), now, wallpaperId, libId);
     }
 
     /**
@@ -156,7 +163,7 @@ public final class SwitchLog {
                 // 暂停中手动切一张：没有「下次」可承诺（任务已撤），只标这一张停在这儿
                 parens = app.getString(R.string.log_suffix_manual_paused, gapPart, tag);
             }
-            write(app, forHome, now, entryLine(app, now, detail, parens), true, wallpaperId, libId);
+            write(app, forHome, now, entryLine(app, now, detail, parens), now, wallpaperId, libId);
         });
     }
 
@@ -216,11 +223,32 @@ public final class SwitchLog {
                         c.getString(forHome ? R.string.scope_home : R.string.scope_lock)));
     }
 
-    /** 记一行「继续自动切换」：从这一刻重新起算，所以挪计时起点。异步写。 */
-    public static void recordResumed(Context ctx, boolean forHome, long nextTriggerMillis) {
-        recordConfig(ctx, forHome, true, (c, prevTime, now) ->
+    /**
+     * 记一行「一键设置钉住了某张」：这一面的倒计时从此刻被按住（恢复时接着走剩下的那段，见
+     * {@link TimerScheduler#resumeCountdown}），所以本轮起算点挪到此刻 —— 之后第一条自动切换写的「间隔」
+     * 正好等于被它顶下去的那张实际停留的时长。异步写。
+     *
+     * @param wallpaperId 钉住的那张；写进行尾的隐藏段，点这一行能定位、长按能看缩略图
+     * @param libId       钉住的那张所在的库的 id；同上
+     */
+    public static void recordPinned(Context ctx, boolean forHome, String libName,
+                                    String wallpaperId, String libId) {
+        recordConfig(ctx, forHome, System.currentTimeMillis(), (c, prevTime, now) ->
+                c.getString(R.string.log_config_pinned, libName, walkedPart(c, prevTime, now)),
+                wallpaperId, libId);
+    }
+
+    /**
+     * 记一行「继续自动切换」。倒计时是接着走的（暂停 → 继续、钉住 → 撤回都接着走剩下的那段），
+     * 所以本轮起算点挪到 {@code anchorMillis} —— 那是调度侧记下的虚拟上屏时刻（此刻 − 按住前已经走过的那段），
+     * 不是此刻；从此刻重新起算一整轮的调用方传此刻。异步写。
+     *
+     * @param anchorMillis 本轮计时起点；不大于 0 表示不挪
+     */
+    public static void recordResumed(Context ctx, boolean forHome, long nextTriggerMillis, long anchorMillis) {
+        recordConfig(ctx, forHome, anchorMillis, (c, prevTime, now) ->
                 c.getString(R.string.log_config_resumed,
-                        TimerScheduler.clockText(c, nextTriggerMillis)));
+                        TimerScheduler.clockText(c, nextTriggerMillis)), null, null);
     }
 
     /** 标记行里的「距上张走了多少分」；这一面还没有过记录（刚清空/刚装）时整段不写，免得冒 0 分。 */
@@ -229,12 +257,22 @@ public final class SwitchLog {
                 ? "" : ctx.getString(R.string.log_gap_walked, minutesBetween(prevTime, now));
     }
 
-    /** 配置标记行的公共流程：拼文案 → 落文件；reanchor 见 {@link #write}。 */
+    /** 配置标记行的公共流程：拼文案 → 落文件；起算点怎么挪见下面带 anchorMillis 的那一版。 */
     private interface ConfigText {
         String build(Context ctx, long prevTime, long now);
     }
 
+    /** reanchor = true 把起算点挪到这一行的时刻（与落盘同一笔写入，不给别的行插进来的机会）。 */
     private static void recordConfig(Context ctx, boolean forHome, boolean reanchor, ConfigText text) {
+        recordConfig(ctx, forHome, reanchor ? System.currentTimeMillis() : 0L, text, null, null);
+    }
+
+    /**
+     * @param anchorMillis 本轮计时起点，见 {@link #write}；不大于 0 不挪
+     * @param wallpaperId 这一行提到的那张（只有「钉住」带），写进行尾隐藏段
+     */
+    private static void recordConfig(Context ctx, boolean forHome, long anchorMillis, ConfigText text,
+                                     String wallpaperId, String libId) {
         if (ctx == null) {
             return;
         }
@@ -243,7 +281,7 @@ public final class SwitchLog {
         EXECUTOR.execute(() -> {
             long prevTime = prefs(app).getLong(KEY_TIME_PREFIX + suffix(forHome), 0L);
             String body = app.getString(R.string.log_config_line, timeOf(now), text.build(app, prevTime, now));
-            write(app, forHome, now, body, reanchor, null, null);
+            write(app, forHome, now, body, anchorMillis, wallpaperId, libId);
         });
     }
 
@@ -273,11 +311,14 @@ public final class SwitchLog {
     /**
      * 落一行正文：需要时补空行 + 版本段头 + 日期行，写完推进记账时间并按需同步导出目录。
      *
+     * @param anchorMillis 本轮计时起点：大于 0 才挪。上屏与「钉住」传这一行的时刻；倒计时接着走的
+     *                    「继续」传调度侧算出的虚拟上屏时刻（此刻 − 按住前已经走过的那段），
+     *                    不是这一行的时刻；不重置计时的行传 0
      * @param wallpaperId 记录行带上「这一行切到的是哪张」的 id（行尾隐藏段，显示前会剥掉）；
-     *                    配置行传 null
+     *                    配置行里只有「钉住」带，其余传 null
      * @param libId       同上，切换所在库的 id
      */
-    private static void write(Context ctx, boolean forHome, long now, String body, boolean reanchor,
+    private static void write(Context ctx, boolean forHome, long now, String body, long anchorMillis,
                               String wallpaperId, String libId) {
         SharedPreferences prefs = prefs(ctx);
         String suffix = suffix(forHome);
@@ -306,8 +347,8 @@ public final class SwitchLog {
         SharedPreferences.Editor editor = prefs.edit()
                 .putString(KEY_VERSION_PREFIX + suffix, version)
                 .putLong(KEY_TIME_PREFIX + suffix, now);
-        if (reanchor) {
-            editor.putLong(KEY_ANCHOR_PREFIX + suffix, now);
+        if (anchorMillis > 0L) {
+            editor.putLong(KEY_ANCHOR_PREFIX + suffix, anchorMillis);
         }
         editor.apply();
         // 私有文件就是唯一真源；需要给用户看时由「导出日志」统一打包，不再镜像公共目录。

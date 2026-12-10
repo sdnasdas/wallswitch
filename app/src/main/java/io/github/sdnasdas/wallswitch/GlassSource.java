@@ -32,6 +32,10 @@ public class GlassSource extends FrameLayout {
         }
     }
 
+    void removeListener(View glass) {
+        listeners.remove(glass);
+    }
+
     @Override
     protected void dispatchDraw(Canvas canvas) {
         if (Build.VERSION.SDK_INT < 33 || !canvas.isHardwareAccelerated()) {

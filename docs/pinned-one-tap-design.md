@@ -15,7 +15,7 @@
 | 撤回要退回去的那一整套 | prefs `settings` 里 `pin_undo`（一个 JSON 字符串） | 只有 `PinnedWallpaper` 序列化。**每一次"钉"都重写**：能走到钉这一步就说明此刻不是已钉住态（是的话那颗键点下去走撤回），所以"能退"永远退到这一次钉之前。撤回后即清空，清 pin 也连带清空 |
 | 槽位（哪面用哪个库 / 模式 / 间隔 / 暂停） | `LibraryStore` 的键 | 撤回要"只写状态、不排程不记日志"，故新增 `restoreSlot` 一个原语；键名仍归 LibraryStore 自己 |
 | 某库某面的切换进度四件套 | `Switcher` 的 `p_<lib>_<h\l>_*` | 撤回要原样回写，故新增 `captureProgress` / `restoreProgress`；JSON 只在这两个方法里成形 |
-| 每面的 `last_run` / `next_trigger` / 周期格子 | `TimerScheduler` | 新增 `restoreSchedule`：接得回半截倒计时就接，接不回就重新起算一整轮 |
+| 每面的 `last_run` / `next_trigger` / 周期格子 | `TimerScheduler` | 新增 `resumeCountdown`（「暂停 → 继续」也走它）：倒计时被按住的那段时间不算在这一轮里，接着走完剩下的；接不了（没有可接的记录 / 事件档 / 按住时这一轮已走满）就重新起算一整轮 |
 
 依赖方向：`PinnedWallpaper` → `LibraryStore` / `Switcher` / `TimerScheduler` / `TakeoverManager` / `WallSwitchService`。
 四个既有类都不认识 `PinnedWallpaper` 的快照格式。
@@ -66,11 +66,12 @@
 然后：
 
 1. 重写快照（每一次钉都写。"只在为空时写"那种留法会被「钉住 → 删掉那张 → 指针自动推进」这条链绕开，旧快照既不可达也不会被覆盖，往后每次撤回都退到不相干的历史上）
-2. 逐面：该面槽位不指向 `pin_lib` 才 `setSlotLib`（**顺序不能颠倒**：`setCurrent` 开头就查 `ownsScope`，槽没换过去它是直接 false）
+2. 逐面：该面槽位不指向 `pin_lib` 才 `setSlotLib`（**顺序不能颠倒**：`setCurrent` 开头就查 `ownsScope`，槽没换过去它是直接 false）；传 `logSwitch = false`，不记「换库」行
 3. `setCurrent(pin_lib, wp, 桌面)`；false 就带着 `Switcher.lastError()` 返回
 4. `setCurrent(pin_lib, wp, 锁屏)`；false **不回滚**，记下 `lock_not_applied` 继续走
-5. 两面 `setPaused(true)`
-6. 成功不弹 Toast：开关当场拨到右、封面变成这张、「下次 …」变「已暂停」，这三样就是反馈（标题不再显示，所以不靠文字报）
+5. 两面 `setPaused(true)`（传 `log = false`，不记「暂停」行）
+6. 日志：两面各记一行「钉住「库名」的一张壁纸 · 距上张走了 N 分 · 这一面停住，不再自动换」，行尾隐藏段带钉住的那张（点得进去、长按看缩略图）；它把日志的计时起点挪到此刻
+7. 成功不弹 Toast：开关当场拨到右、封面变成这张、「下次 …」变「已暂停」，这三样就是反馈（标题不再显示，所以不靠文字报）
 
 不进快照、因此也不会被撤回弄坏的东西：
 - 间隔与模式 —— `setSlotLib` 只在"那一面本来是空槽"时才把库级配置继承进去，非空槽原封不动（快照照样记，兜那一面空槽的情形）
@@ -78,7 +79,7 @@
 
 已知副作用（写在这就是为了别当成 bug）：
 - 原来占两面的那两个库被顶掉，通知第一行库名会变；抽屉/小组件随时能改回来
-- 切换日志多四行：两面各一行「换库」+ 各一行「暂停」
+- 切换日志一面多一行「钉住」（换库与暂停是钉住的必经步骤，不单独记）；撤回时一面再补一行（见第 4 节）
 - `setSlotLib` 各排一次定时、紧接着 `setPaused` 各撤一次 → **净新增周期唤醒 0**（发热账：只有点下去那一刻干一次活）
 - 清 pin（抽屉长按）连带清快照 → 撤回入口消失，但**不还原壁纸**。想恢复轮播是按暂停键，不是清 pin
 
@@ -86,10 +87,20 @@
 
 顺序：回写两面槽位 → 回写旧库进度四件套 → 屏上退回（桌面只标脏让引擎现读，锁屏对旧库那张重新 `setBitmap`，几秒，走现成 400ms「切换中」）→ 排程退回 → 清快照 → 刷通知与小组件。
 
+倒计时口径：**被钉住的那段时间不算在这一轮里**，撤回后接着走完剩下的（`TimerScheduler.resumeCountdown`，
+与「暂停 → 继续」是同一套）。例：9:00 切换、间隔 90 分钟、9:30 钉住、10:00 撤回 → 11:00 切换（剩下 60 分钟），
+不是 10:30（回到原来的切换点）、也不是 11:30（重新等一整轮）。
+
 排程退回三分支：
-- 快照里那面本来暂停 → `cancelScope`，没有「下次」可言
-- 快照 `trigger - now > 0` → 回写 `last_run` 与 `next_trigger`，用 REPLACE 把格子首次延迟设成剩余 → **接回半截倒计时**，显示值精确；真醒点仍由 WorkManager 定（与现成口径一致：宁可晚，绝不早）
-- 快照 `trigger - now <= 0`（钉着期间那个点已过） → 落回现成的 `restartScope`：从此刻重起一整轮。不补切，因为"撤回"不该立刻把刚退回去的图换掉
+- 快照里那面本来暂停 → `restorePaused`：退回「停住」，并把计时起点放回钉住之前（钉住时换库把它推到了钉住那一刻）；
+  之后按「继续」接着走的是钉住之前剩下的那段。日志补一行「暂停」，免得看着像还钉着
+- 钉住之前在跑 → 剩余 = 间隔 −（钉住时刻 − 上次上屏），从撤回时刻起排：`last_run` 写成「此刻 − 已走」、
+  `next_trigger` 写成「此刻 + 剩余」，两者始终差一个间隔，补切闸门、小组件倒计时和 WorkManager 那一格因此是同一个切换点；
+  格子用 REPLACE 把首次延迟设成剩余，真醒点仍由 WorkManager 定（与现成口径一致：宁可晚，绝不早）。
+  日志补一行「继续 · 下次约」，计时起点跟着那个虚拟的上屏时刻走 —— 之后第一条自动切换的「间隔」正好等于这张实际停留的时长
+  （钉住前 + 撤回后）
+- 接不了（老快照里没有钉住时刻 / 钉住时这一轮已经走满） → 落回现成的 `restartScope`：从此刻重起一整轮。
+  不补切，因为"撤回"不该立刻把刚退回去的图换掉
 
 回退时如果旧库已被删（他钉住期间把那个库删了）：当作"本来没库"处理（空槽 + 撤任务），不把指向已删库的槽写回去 —— 否则常驻通知会因"两面都没库"整个消失。
 
@@ -117,7 +128,7 @@
 ## 7. 动的文件
 
 新增 `PinnedWallpaper.java`、`notif_switch_off.xml`、`notif_switch_on.xml`；
-改 `LibraryStore`（+1 原语）、`Switcher`（+2 原语）、`TimerScheduler`（+2：`restoreSchedule`、带首次延迟的排程内部入口）、`StatusNotifier`、`NotifActionReceiver`、`notification_status.xml`、`activity_main.xml`、`MainActivity`、`strings.xml`。
+改 `LibraryStore`（+1 原语）、`Switcher`（+2 原语）、`TimerScheduler`（+2：`resumeCountdown`〔原 `restoreSchedule`，现已与「暂停 → 继续」共用〕、带首次延迟的排程内部入口）、`StatusNotifier`、`NotifActionReceiver`、`notification_status.xml`、`activity_main.xml`、`MainActivity`、`strings.xml`。
 版本号按攒批纪律留到提交时统一 +1（当前 HEAD 109/3.102，下一档 110/3.103）。
 
 ## 8. 验证到哪一步算完

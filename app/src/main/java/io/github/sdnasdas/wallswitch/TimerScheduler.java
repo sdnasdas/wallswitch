@@ -40,6 +40,8 @@ public class TimerScheduler {
     private static final String KEY_LAST_RESULT_PREFIX = "last_result_";
     // 每范围「上次排定时的指纹」（库id|间隔秒），决定重排该用 KEEP 还是 UPDATE
     private static final String KEY_SPEC_PREFIX = "slot_spec_";
+    // 每范围「倒计时被按住的那一刻」（毫秒）：暂停时记下，恢复时据此算出这一轮还剩多少
+    private static final String KEY_PAUSED_AT_PREFIX = "paused_at_";
     // Worker 的防重复窗口：同一轮被两条路径（补切 / 重排后立刻醒）连着唤起时，只认第一次
     private static final long REPEAT_GUARD_MILLIS = 60 * 1000L;
     // 上次执行结果：成功
@@ -115,8 +117,8 @@ public class TimerScheduler {
 
     /**
      * firstDelayMillis &gt; 0 时，格子的**第一次**醒点 = 排定时刻 + 该延迟而不是 + 一整轮
-     * （第二次起仍是醒点 + 间隔，见下面那段 initialDelay 的账）。只有「一键设置」的撤回用得上：
-     * 钉住那段时间本该切图却没切，撤回要把已经走掉的那半截倒计时接回来，而不是白送一整轮。
+     * （第二次起仍是醒点 + 间隔，见下面那段 initialDelay 的账）。倒计时被按住过一下再接着走的
+     * （暂停 → 继续、钉住 → 撤回，见 {@link #resumeCountdown}）用得上：把还剩的那半截接回来，而不是白送一整轮。
      */
     private static void scheduleInternal(Context ctx, boolean forHome, boolean force, long firstDelayMillis) {
         if (!forHome && Switcher.lockFollowsHome(ctx)) {
@@ -202,7 +204,8 @@ public class TimerScheduler {
         SharedPreferences.Editor editor = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().putLong(KEY_LAST_RUN_PREFIX + suffix(forHome), now);
         if (paused || returnMode) {
-            // 暂停中没有「下次」可言：手动切一张只把 last_run 推到此刻，恢复时再从那一刻起算一整轮
+            // 暂停中没有「下次」可言：手动切一张只把 last_run 推到此刻 —— 这张在计时里还一眼没走过，
+            // 恢复时从恢复那一刻起算一整轮（见 resumeCountdown）
             editor.remove(KEY_NEXT_TRIGGER_PREFIX + suffix(forHome));
         } else {
             editor.putLong(KEY_NEXT_TRIGGER_PREFIX + suffix(forHome), next);
@@ -223,58 +226,140 @@ public class TimerScheduler {
 
     /**
      * 暂停 / 继续某一面的自动切换（卡片右侧那个键）。
-     * 暂停 = 撤掉该范围的周期任务，屏上这张原样停着（引擎与锁屏都不动）；
-     * 继续 = 从这一刻重新起算一整轮。两面的暂停各管各的。
+     * 暂停 = 撤掉该范围的周期任务，屏上这张原样停着（引擎与锁屏都不动），这一轮的倒计时也停在这一刻；
+     * 继续 = 接着走完这一轮剩下的时间（见 {@link #resumeCountdown}），被暂停的那段时间不算在内。
+     * 两面的暂停各管各的。
      */
     public static void setPaused(Context ctx, boolean forHome, boolean paused) {
+        setPaused(ctx, forHome, paused, true);
+    }
+
+    /**
+     * 同上，但不记「暂停 / 继续」日志行 —— 「一键设置」钉住时用：换库与暂停都只是钉住的必经步骤，
+     * 日志由 {@link PinnedWallpaper} 一面记一行「钉住」。
+     */
+    public static void setPaused(Context ctx, boolean forHome, boolean paused, boolean log) {
         if (!forHome && Switcher.lockFollowsHome(ctx)) {
             cancelScope(ctx, forHome);
             return;
         }
+        boolean wasPaused = LibraryStore.slotPaused(ctx, forHome);
         LibraryStore.setSlotPaused(ctx, forHome, paused);
         if (paused) {
+            if (!wasPaused) {
+                // 只在「在跑 → 停住」时记。本来就停着的（比如钉住之前已经暂停）不改写：
+                // 否则停着的那段时间会被当成「这一轮已经走过的」
+                ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                        .putLong(KEY_PAUSED_AT_PREFIX + suffix(forHome), System.currentTimeMillis())
+                        .apply();
+            }
             cancelScope(ctx, forHome);
             // 时段换库的边界任务同步撤掉：暂停期间连一次唤醒都没有（恢复时按需续上）
             LibScheduler.cancel(ctx, forHome);
-            SwitchLog.recordPaused(ctx, forHome);
+            if (log) {
+                SwitchLog.recordPaused(ctx, forHome);
+            }
         } else {
-            long next = restartScope(ctx, forHome, null);
+            long lastRun = lastRun(ctx, forHome);
+            long pausedAt = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getLong(KEY_PAUSED_AT_PREFIX + suffix(forHome), -1L);
+            resumeCountdown(ctx, forHome, lastRun, pausedAt, log);
             // 恢复：时段配置还在的话边界任务也续回来（LibScheduler.reschedule 自查闸门）
             LibScheduler.reschedule(ctx, forHome);
-            SwitchLog.recordResumed(ctx, forHome, next);
         }
         WidgetProvider.updateWidget(ctx);
         StatusNotifier.update(ctx);
     }
 
     /**
-     * 「一键设置」撤回专用：把这一面的定时退回钉住之前的那一格。
+     * 倒计时被按住过一下之后接着走：暂停 → 继续、钉住 → 撤回都走这里。
      *
-     * <p>剩余还够（触发点在未来）就照原样接回来：回写 last_run 与 next_trigger，再用 REPLACE 把格子的
-     * 首次延迟设成「剩余」，第二次起仍是准点 + 一整轮 —— 读起来就等于那段时间只是被按住了一下。
-     * 回写的 last_run 是钉住之前那次上屏的时刻，它正好让补切闸门 {@code isDue} 在原触发点之前一直判
-     * false，所以撤回后不会有别的路径抢先把刚退回去的图换掉。
+     * <p>被按住的那段时间不计入这一轮。按住之前屏上这张已经走了 {@code frozenAtMillis - lastRunMillis}，
+     * 剩下的 {@code 间隔 - 已走} 从此刻起排。{@code last_run} 写成「此刻 − 已走」（一个虚拟的上屏时刻）、
+     * {@code next_trigger} 写成「此刻 + 剩余」，两者始终差一个间隔 —— 补切闸门 {@code isDue}、小组件倒计时和
+     * WorkManager 那一格认的因此是同一个切换点。例：9:00 切换、间隔 90 分钟、9:30 被按住、10:00 接着走，
+     * 下一次切换是 11:00（剩下 60 分钟），不是 10:30、也不是 11:30。
      *
-     * <p>那个点已经在身后（钉着期间本来该切一张却没切）就不接了：落回「从此刻重新起算一整轮」。
-     * 补切一次不是「撤回」的意思 —— 刚退回的那张至少该停满一整轮。
+     * <p>接不了就落回 {@link #restartScope}，从此刻重新起算一整轮 —— 不当场补切，刚回到屏上的那张至少停满一轮。
+     * 接不了的三种：没有可接的记录（这一面从没切过、老版本暂停时没记下按住的时刻）、事件档（没有倒计时）、
+     * 按住时这一轮已经走满（切换晚点的那一会儿正好被按住）。
      *
-     * <p>暂停中的那一面不走这里（没有「下次」可言），由调用方 {@link #cancelScope}。
+     * @param lastRunMillis  按住之前这一面的「上次上屏」（见 {@link #lastRun}）
+     * @param frozenAtMillis 倒计时被按住的那一刻；没有记录传负数
+     * @param log            要不要记一行「继续 · 下次约」
      */
-    public static void restoreSchedule(Context ctx, boolean forHome, long lastRunMillis, long triggerMillis) {
+    public static void resumeCountdown(Context ctx, boolean forHome, long lastRunMillis,
+                                       long frozenAtMillis, boolean log) {
         if (!forHome && Switcher.lockFollowsHome(ctx)) {
             cancelScope(ctx, forHome);
             return;
         }
-        long remaining = triggerMillis - System.currentTimeMillis();
-        if (triggerMillis <= 0 || remaining <= 0) {
-            restartScope(ctx, forHome, null);
+        long now = System.currentTimeMillis();
+        long intervalMillis = intervalSeconds(ctx, forHome) * 1000L;
+        // 事件档没有倒计时可接；槽位没库时交给 restartScope（它返回 -1，不排程）
+        long[] window = LibraryStore.isEventTrigger(ctx, forHome)
+                || LibraryStore.slotLibId(ctx, forHome) == null
+                ? null : resumeWindow(now, intervalMillis, lastRunMillis, frozenAtMillis);
+        long since = now;
+        long next;
+        if (window == null) {
+            next = restartScope(ctx, forHome, null);
+        } else {
+            since = window[0];
+            next = window[1];
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putLong(KEY_LAST_RUN_PREFIX + suffix(forHome), since)
+                    .putLong(KEY_NEXT_TRIGGER_PREFIX + suffix(forHome), next)
+                    .apply();
+            scheduleInternal(ctx, forHome, true, next - now);
+            WidgetProvider.updateWidget(ctx);
+            StatusNotifier.update(ctx);
+        }
+        if (log) {
+            // 计时起点跟着 since 走（不是此刻）：之后第一条自动切换的「间隔」正好等于这张实际停留的时长
+            SwitchLog.recordResumed(ctx, forHome, next, since);
+        }
+    }
+
+    /**
+     * {@link #resumeCountdown} 的账，纯算术（单测落在这里）。
+     *
+     * @param now             接着走的此刻
+     * @param intervalMillis  这一面的间隔
+     * @param lastRunMillis   按住之前的「上次上屏」
+     * @param frozenAtMillis  倒计时被按住的那一刻
+     * @return {@code {本轮计时起点, 下次触发时刻}}，两者恒差一个间隔；没有可接的记录（这一面从没切过、
+     *         没记下按住的时刻、按住前在暂停里手动换过一张），或按住时这一轮已经走满时返回 null
+     */
+    static long[] resumeWindow(long now, long intervalMillis, long lastRunMillis, long frozenAtMillis) {
+        if (lastRunMillis <= 0L || frozenAtMillis <= lastRunMillis) {
+            return null;
+        }
+        long elapsed = frozenAtMillis - lastRunMillis;
+        if (elapsed >= intervalMillis) {
+            return null;
+        }
+        return new long[]{now - elapsed, now + (intervalMillis - elapsed)};
+    }
+
+    /**
+     * 「一键设置」撤回专用：这一面钉住之前本来就是暂停的。退回「停住」，并把计时起点放回钉住之前 ——
+     * 钉住时换库会把它推到钉住那一刻，照这么留着，之后按「继续」会把停着的这段时间算成已经走过的。
+     * 按住的时刻（{@code paused_at}）不用动：钉住时那一面本来就停着，它没有被改写，仍是钉住之前那次暂停。
+     */
+    public static void restorePaused(Context ctx, boolean forHome, long lastRunMillis) {
+        if (!forHome && Switcher.lockFollowsHome(ctx)) {
+            cancelScope(ctx, forHome);
             return;
         }
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putLong(KEY_LAST_RUN_PREFIX + suffix(forHome), lastRunMillis)
-                .putLong(KEY_NEXT_TRIGGER_PREFIX + suffix(forHome), triggerMillis)
-                .apply();
-        scheduleInternal(ctx, forHome, true, remaining);
+        cancelScope(ctx, forHome);
+        if (lastRunMillis > 0L) {
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putLong(KEY_LAST_RUN_PREFIX + suffix(forHome), lastRunMillis)
+                    .apply();
+        }
+        // 撤回后这一面仍停着：记回一行「暂停」，免得日志停在「钉住」上，看着像还钉着
+        SwitchLog.recordPaused(ctx, forHome);
     }
 
     /** 取消指定范围的定时任务，并清除该范围的倒计时记录。 */

@@ -439,6 +439,12 @@ final class SwitchLogController {
                 } else {
                     row.type = LogRow.CONFIG;
                     formatConfigLogRow(row, trimLogDecor(body));
+                    // 配置行里只有「钉住」带行尾 id：那张也能点得进去、长按看缩略图
+                    row.ref = displayLine.ref;
+                    if (displayLine.ref != null && displayLine.ref.wallpaperId != null
+                            && !displayLine.ref.wallpaperId.isEmpty()) {
+                        row.thumbId = displayLine.ref.wallpaperId;
+                    }
                 }
             }
             out.add(row);
@@ -468,6 +474,17 @@ final class SwitchLogController {
             row.title = "已换到" + target + "库";
             row.meta = dot >= 0 ? text.substring(dot + 1).trim() : "";
             row.kind = "换库";
+            return;
+        }
+        if (text.startsWith("钉住")) {
+            // 「钉住「精选」的一张壁纸 · 距上张走了 30 分 · 这一面停住，不再自动换」
+            row.title = "钉住一张壁纸";
+            int open = text.indexOf('「');
+            int close = text.indexOf('」');
+            row.subtitle = open >= 0 && close > open ? "来自「" + text.substring(open + 1, close) + "」" : "";
+            int dot = text.indexOf('·');
+            row.meta = dot >= 0 ? text.substring(dot + 1).trim() : "";
+            row.kind = "钉住";
             return;
         }
         row.title = text;
@@ -700,7 +717,7 @@ final class SwitchLogController {
             if (!item.kind.isEmpty()) {
                 styleLogBadge(h.badge, item.kind);
             }
-            boolean clickable = item.record != null;
+            boolean clickable = item.record != null || item.ref != null;
             h.card.setClickable(clickable);
             h.card.setFocusable(clickable);
             h.card.setRippleColor(ColorStateList.valueOf(MaterialColors.getColor(h.card,

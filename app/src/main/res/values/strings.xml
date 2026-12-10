@@ -429,6 +429,8 @@
     <string name="log_suffix_manual">" （%1$s%2$s · 下次约 %3$s）"</string>
     <string name="log_suffix_manual_paused">" （%1$s%2$s · 已暂停）"</string>
     <string name="log_config_paused">暂停：%1$s这一面停住，不再自动换</string>
+    <!-- 一键设置钉住：一面只记这一行（换库、暂停是钉住的必经步骤，不单独记）。行尾隐藏段带钉住的那张 -->
+    <string name="log_config_pinned">钉住「%1$s」的一张壁纸 · %2$s这一面停住，不再自动换</string>
     <string name="log_config_resumed">继续 · 下次约 %1$s</string>
     <string name="log_config_interval">间隔 %1$d→%2$d 分钟 · %3$s下次约 %4$s</string>
     <string name="log_config_switch_lib">换库「%1$s」· %2$s下次约 %3$s</string>

@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 桌面这一面不是"给张图就能设"：GL 引擎画的是「桌面槽那个库」的 {@code _current}。锁屏同理，
  * {@link Switcher#setCurrent} 开头就查 {@code ownsScope}，槽没换过去它是直接 false、什么屏都不上。
  * 所以「任意库的任意一张」必然连带把两面的槽都换到那张所在的库 —— 代价如实写在
- * {@code docs/pinned-one-tap-design.md} 第 3 节（库名那行会变、日志多四行、净新增周期唤醒 0）。
+ * {@code docs/pinned-one-tap-design.md} 第 3 节（库名那行会变、日志一面多一行「钉住」、净新增周期唤醒 0）。
  *
  * <h3>钉还是撤，在点击时现读</h3>
  * 那颗键只有<b>一条</b> action（{@link NotifActionReceiver#ACTION_PIN}），做什么由
@@ -209,13 +209,14 @@ public class PinnedWallpaper {
         // 之后旧快照就再也无人覆盖，往后每一次钉住的撤回都会退到一段不相干的历史上。
         writeUndoSnapshot(ctx);
         boolean followHome = Switcher.lockFollowsHome(ctx);
-        // 槽位必须先换过去：setCurrent 开头查 ownsScope，没换过去它直接返回 false、什么屏都不上
+        // 槽位必须先换过去：setCurrent 开头查 ownsScope，没换过去它直接返回 false、什么屏都不上。
+        // 不记「换库」行：换库只是钉住的必经步骤，日志由下面一面一行「钉住」交代
         for (boolean forHome : new boolean[]{true, false}) {
             if (!forHome && followHome) {
                 continue;
             }
             if (!LibraryStore.ownsScope(ctx, libId, forHome)) {
-                LibraryStore.setSlotLib(ctx, forHome, libId);
+                LibraryStore.setSlotLib(ctx, forHome, libId, false);
             }
         }
         if (!Switcher.setCurrent(ctx, libId, wpId, true)) {
@@ -227,16 +228,23 @@ public class PinnedWallpaper {
             // 不回滚：桌面已经在这张上了，退回上一张反而更难解释；两面照旧停住
             notice = ERROR_LOCK_NOT_APPLIED;
         }
-        TimerScheduler.setPaused(ctx, true, true);
+        // 同理不记「暂停」行
+        TimerScheduler.setPaused(ctx, true, true, false);
         if (!followHome) {
-            TimerScheduler.setPaused(ctx, false, true);
+            TimerScheduler.setPaused(ctx, false, true, false);
+        }
+        LibraryStore.Library lib = LibraryStore.get(ctx, libId);
+        SwitchLog.recordPinned(ctx, true, lib == null ? "" : lib.name, wpId, libId);
+        if (!followHome) {
+            SwitchLog.recordPinned(ctx, false, lib == null ? "" : lib.name, wpId, libId);
         }
         return notice;
     }
 
     /**
      * 退回 {@link #apply} 之前那一整套：两面的槽（库/模式/间隔/暂停）、旧库那一面的进度四件套、
-     * 屏上那张、以及定时那半截倒计时。调用方放后台线程。
+     * 屏上那张、以及这一轮还没走完的倒计时（被钉住的那段时间不算，见
+     * {@link TimerScheduler#resumeCountdown}）。调用方放后台线程。
      *
      * @return 需要说给用户听的错误码，null 表示全部退回（成功同样不弹：开关落回左档、封面当场变回旧那张）
      */
@@ -325,7 +333,9 @@ public class PinnedWallpaper {
         face.put("interval", LibraryStore.scopeIntervalSeconds(ctx, forHome));
         face.put("paused", LibraryStore.slotPaused(ctx, forHome));
         face.put("lastRun", TimerScheduler.lastRun(ctx, forHome));
-        face.put("trigger", TimerScheduler.scopeTrigger(ctx, forHome));
+        // 倒计时被按住的那一刻：撤回时「间隔 −（此刻 − 上次上屏）」就是这一轮还剩的。
+        // 老快照没有这一项（读成负数）：撤回落回「从此刻重新起算一整轮」
+        face.put("frozenAt", System.currentTimeMillis());
         // 空槽那一面没有"旧库的进度"可记；非空槽才抄 —— 多数情况旧库≠pin 库，这份抄着也不动它，
         // 但"在同一个库里换一张钉住"那种情形，旧指针就是撤回唯一能靠的东西
         face.put("prog", libId == null ? JSONObject.NULL : Switcher.captureProgress(ctx, libId, forHome));
@@ -346,7 +356,7 @@ public class PinnedWallpaper {
         }
         boolean paused = face.optBoolean("paused", false);
         long lastRun = face.optLong("lastRun", 0L);
-        long trigger = face.optLong("trigger", -1L);
+        long frozenAt = face.optLong("frozenAt", -1L);
         LibraryStore.restoreSlot(ctx, forHome, oldLib,
                 face.optString("mode", LibraryStore.MODE_ORDER),
                 face.optInt("interval", 0), paused);
@@ -367,9 +377,11 @@ public class PinnedWallpaper {
         if (oldLib == null) {
             TimerScheduler.cancelScope(ctx, forHome);
         } else if (paused) {
-            TimerScheduler.cancelScope(ctx, forHome);
+            // 钉住之前这一面本来就是停着的：退回「停住」，计时起点放回钉住之前
+            TimerScheduler.restorePaused(ctx, forHome, lastRun);
         } else {
-            TimerScheduler.restoreSchedule(ctx, forHome, lastRun, trigger);
+            // 钉住之前在跑：被钉住的那段时间不算，接着走完这一轮剩下的
+            TimerScheduler.resumeCountdown(ctx, forHome, lastRun, frozenAt, true);
         }
         return notice;
     }
