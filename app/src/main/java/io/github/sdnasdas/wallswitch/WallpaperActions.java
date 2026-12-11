@@ -58,27 +58,60 @@ final class WallpaperActions {
                     if (!a.ensureTakeoverForScope(home)) {
                         return;
                     }
-                    if ((home && !LibraryStore.ownsScope(a, lib.id, true))
-                            || (lock && !LibraryStore.ownsScope(a, lib.id, false))) {
-                        CharSequence scope = home && lock
-                                ? a.getString(R.string.design_scope_both) : options[which];
-                        new AppAlertDialogBuilder(a)
-                                .setTitle(R.string.design_change_library)
-                                .setMessage(a.getString(R.string.design_change_library_message,
-                                        scope, lib.name))
-                                .setPositiveButton(R.string.confirm,
-                                        (d, w) -> applyWallpaper(item, lib.id, home, lock))
-                                .setNegativeButton(R.string.cancel, null)
-                                .show();
-                    } else {
-                        applyWallpaper(item, lib.id, home, lock);
-                    }
+                    CharSequence scope = home && lock
+                            ? a.getString(R.string.design_scope_both) : options[which];
+                    confirmApplyScope(item, lib.id, home, lock, scope);
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
+    /**
+     * 应用前的换库确认，详情页与快捷设置共用：作用面不在所选库时先问一句；
+     * 若其中一面正用「全部壁纸」，多给一档「保持全部壁纸」。
+     */
+    void confirmApplyScope(WallpaperStore.Item item, String libId, boolean home, boolean lock,
+                           CharSequence scope) {
+        LibraryStore.Library lib = LibraryStore.get(a, libId);
+        if (lib == null) {
+            return;
+        }
+        boolean switchNeeded = (home && !LibraryStore.ownsScope(a, lib.id, true))
+                || (lock && !LibraryStore.ownsScope(a, lib.id, false));
+        if (!switchNeeded) {
+            applyWallpaper(item, lib.id, home, lock);
+            return;
+        }
+        boolean fromAll = (home && LibraryStore.ownsScope(a, LibraryStore.ALL_ID, true))
+                || (lock && LibraryStore.ownsScope(a, LibraryStore.ALL_ID, false));
+        AlertDialog.Builder builder = new AppAlertDialogBuilder(a)
+                .setTitle(R.string.design_change_library);
+        if (fromAll) {
+            builder.setMessage(a.getString(R.string.design_change_library_all_message,
+                            scope, lib.name))
+                    .setPositiveButton(R.string.design_change_library_switch,
+                            (d, w) -> applyWallpaper(item, lib.id, home, lock))
+                    .setNeutralButton(R.string.design_keep_all_lib,
+                            (d, w) -> applyWallpaper(item, lib.id, home, lock, true));
+        } else {
+            builder.setMessage(a.getString(R.string.design_change_library_message,
+                            scope, lib.name))
+                    .setPositiveButton(R.string.confirm,
+                            (d, w) -> applyWallpaper(item, lib.id, home, lock));
+        }
+        builder.setNegativeButton(R.string.cancel, null).show();
+    }
+
     void applyWallpaper(WallpaperStore.Item item, String libId, boolean home, boolean lock) {
+        applyWallpaper(item, libId, home, lock, false);
+    }
+
+    /**
+     * @param keepAllScopes 原本占着「全部壁纸」的作用面保持该槽位，只在全局指针里把这张设为当前；
+     *                      其余参与应用的作用面照旧切到 libId。
+     */
+    void applyWallpaper(WallpaperStore.Item item, String libId, boolean home, boolean lock,
+                        boolean keepAllScopes) {
         if (a.settingWallpaper) {
             return;
         }
@@ -101,14 +134,18 @@ final class WallpaperActions {
                 }
                 String scope = a.getString(followHome ? R.string.design_scope_both
                         : forHome ? R.string.now_scope_home : R.string.now_scope_lock);
-                if (LibraryStore.get(app, libId) == null || WallpaperStore.get(app, item.id) == null) {
+                String effectiveLibId = keepAllScopes
+                        && LibraryStore.isAll(LibraryStore.slotLibId(app, forHome))
+                        ? LibraryStore.ALL_ID : libId;
+                if (LibraryStore.get(app, effectiveLibId) == null
+                        || WallpaperStore.get(app, item.id) == null) {
                     result.append(scope).append(a.getString(R.string.design_apply_missing)).append('\n');
                     continue;
                 }
-                if (!LibraryStore.ownsScope(app, libId, forHome)) {
-                    LibraryStore.setSlotLib(app, forHome, libId);
+                if (!LibraryStore.ownsScope(app, effectiveLibId, forHome)) {
+                    LibraryStore.setSlotLib(app, forHome, effectiveLibId);
                 }
-                boolean ok = Switcher.setCurrent(app, libId, item.id, forHome);
+                boolean ok = Switcher.setCurrent(app, effectiveLibId, item.id, forHome);
                 if (ok) {
                     TimerScheduler.restartScope(app, forHome);
                 }

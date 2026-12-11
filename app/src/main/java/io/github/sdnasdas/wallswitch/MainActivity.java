@@ -2136,16 +2136,19 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             final String libId = quickLibId;
+            CharSequence[] targets = getResources().getTextArray(R.array.design_apply_targets);
             new AppAlertDialogBuilder(this)
                     .setTitle(R.string.design_quick_set_apply)
-                    .setItems(R.array.design_apply_targets, (dialog, which) -> {
+                    .setItems(targets, (dialog, which) -> {
                         boolean home = which != 1;
                         boolean lock = which != 0;
                         if (settingWallpaper || !ensureTakeoverForScope(home)) {
                             return;
                         }
                         sheet.dismiss();
-                        applyWallpaper(item, libId, home, lock);
+                        CharSequence scope = home && lock
+                                ? getString(R.string.design_scope_both) : targets[which];
+                        actions.confirmApplyScope(item, libId, home, lock, scope);
                     })
                     .setNegativeButton(R.string.cancel, null)
                     .show();
@@ -5119,10 +5122,6 @@ public class MainActivity extends AppCompatActivity {
 
     void showSetWallpaperDialog(WallpaperStore.Item item) {
         actions.showSetWallpaperDialog(item);
-    }
-
-    void applyWallpaper(WallpaperStore.Item item, String libId, boolean home, boolean lock) {
-        actions.applyWallpaper(item, libId, home, lock);
     }
 
     /** 选库列表共用的一行（现成的 {@code item_slot_lib}：缩略图 + 主标题 + 副标题 + 选中勾）。 */

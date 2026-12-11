@@ -24,6 +24,9 @@
     <string name="design_enable_first_message">请先在系统选择器中启用 wallpaper，返回后再选择要设置的壁纸。</string>
     <string name="design_change_library">同时更换壁纸库？</string>
     <string name="design_change_library_message">将%1$s改为使用「%2$s」，并立即显示所选成品图。该面的切换模式、间隔与暂停状态保持不变。</string>
+    <string name="design_change_library_switch">切换壁纸库</string>
+    <string name="design_keep_all_lib">保持全部壁纸</string>
+    <string name="design_change_library_all_message">「%1$s」中有面正在使用「全部壁纸」。切到「%2$s」后这些面会改用该库；选「保持全部壁纸」则让原本使用全部壁纸的面留在全部壁纸，并把这张设为当前，其他面照旧切到该库。</string>
     <string name="design_apply_done">已设置</string>
     <string name="design_apply_missing">：壁纸或壁纸库已不存在</string>
     <string name="design_import_target">导入到「%1$s」</string>
