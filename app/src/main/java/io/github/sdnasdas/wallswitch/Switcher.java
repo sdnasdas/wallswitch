@@ -62,12 +62,6 @@ public class Switcher {
     private static final String KEY_SCREEN_OFF_MIN_GAP = "screen_off_min_gap_minutes";
     private static final int DEFAULT_SCREEN_OFF_MIN_GAP = 0;
     // 最近一次解码结果缓存：小图库高频切换时避免反复解码同一张图（上限 1 张，控制内存）
-    /**
-     * 随机模式下「已经预告出去的那张」缓存键后缀。只缓存一张、切一次就消费，
-     * 不是洗牌队列 —— 目的是让右卡显示的和下一次真正换上的是同一张。
-     */
-    private static final String KEY_PEEK = "_peek";
-
     private static String cachedName;
     private static Bitmap cachedBitmap;
 
@@ -175,14 +169,9 @@ public class Switcher {
         String oldCurrent = getCurrent(ctx, libId, forHome);
         String nextId;
         if (LibraryStore.MODE_RANDOM.equals(LibraryStore.scopeMode(ctx, forHome))) {
-            // 右卡预告过哪张就换哪张（看到的就是换上的）；缓存失效才现抽
-            String peeked = prefs.getString(base + KEY_PEEK, null);
-            if (peeked != null && !peeked.equals(oldCurrent) && findByIndex(candidates, peeked) >= 0) {
-                nextId = peeked;
-            } else {
-                nextId = pickRandom(candidates, oldCurrent, RANDOM);
-            }
-            prefs.edit().remove(base + KEY_PEEK).apply();
+            // 每次现抽（v3.188 口径）。随机预告缓存（_peek）已随预告 UI 一并废弃，顺手清掉存量键
+            nextId = pickRandom(candidates, oldCurrent, RANDOM);
+            prefs.edit().remove(base + "_peek").apply();
         } else {
             nextId = pickOrder(prefs, base, candidates);
         }
@@ -632,51 +621,6 @@ public class Switcher {
             }
         }
         return -1;
-    }
-
-    /**
-     * 只读预览「下一张」：顺序模式按当前 seq 算；随机模式提前抽定一张并缓存，
-     * 让 {@link #next} 下次真正切换时就用这张。都不推进进度、不写系统。
-     * 空库 / 夜间全被滤掉返回 null。
-     */
-    public static String peekNext(Context ctx, String libId, boolean forHome) {
-        if (libId == null || libId.isEmpty()) {
-            return null;
-        }
-        List<WallpaperStore.Item> candidates = WallpaperStore.loadByLib(ctx, libId);
-        if (candidates.isEmpty()) {
-            return null;
-        }
-        if (isNightNow(ctx)) {
-            candidates = nightFilter(ctx, candidates);
-            if (candidates.isEmpty()) {
-                return null;
-            }
-        }
-        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String base = progressBase(libId, forHome);
-        if (LibraryStore.MODE_RANDOM.equals(LibraryStore.scopeMode(ctx, forHome))) {
-            return peekedOrPickRandom(prefs, base, candidates, getCurrent(ctx, libId, forHome));
-        }
-        int seq = prefs.getInt(base + "_seq", -1);
-        return candidates.get((seq + 1) % candidates.size()).id;
-    }
-
-    /**
-     * 随机模式预告：有缓存且那张还在候选里、又不是当前这张，就沿用；否则现抽一张并写回缓存。
-     * 缓存失效（图被删 / 变成了当前）自然重抽，不会像洗牌队列那样一直用旧的一轮。
-     */
-    private static String peekedOrPickRandom(SharedPreferences prefs, String base,
-                                             List<WallpaperStore.Item> candidates, String currentId) {
-        String cached = prefs.getString(base + KEY_PEEK, null);
-        if (cached != null && !cached.equals(currentId) && findByIndex(candidates, cached) >= 0) {
-            return cached;
-        }
-        String picked = pickRandom(candidates, currentId, RANDOM);
-        if (picked != null) {
-            prefs.edit().putString(base + KEY_PEEK, picked).apply();
-        }
-        return picked;
     }
 
     /** 顺序模式：取 (seq+1) % size 的图并写回 seq，返回下一张 id。 */
