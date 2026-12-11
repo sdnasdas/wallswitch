@@ -1,12 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 主界面 v3.134：单 Activity + 底部三栏（此刻 / 图库 / 设置），抽屉与「库列表首页」下线。
-     page_host 里叠着三个一级页，同一时刻只露一页：
-       page_now      此刻：桌面/锁屏两张预览卡 + 上一张/暂停/下一张 + 一键设置 + 最近切换
-       page_gallery  图库：库卡片网格（长按多选删库，⋯ 里调整顺序）
-       page_settings 设置：PreferenceFragmentCompat（原抽屉里那六张卡片）
-     page_library / page_settings_secondary / page_switch_log / page_detail 都是 app_root 上的全屏覆盖层，
-     旧页与底部导航不重排；图库多选/排序、库内多选仍会收起底部三栏（见 MainActivity#updateBottomNav）。
-     胶囊重挂到 main_root 内的浮层，使二级覆盖页能同时遮挡页面和底栏。 -->
+<!-- 主界面：单 Activity + 悬浮胶囊底栏（此刻 / 图库 / 排行 / 设置）。
+     page_host 里叠着四个一级页，同一时刻只露一页；胶囊浮在 main_root 内，
+     使二级覆盖页能同时遮挡页面和底栏。图库多选/排序、库内多选仍会收起底栏
+     （见 MainActivity#updateBottomNav）。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/app_root"
@@ -69,14 +65,6 @@
                         android:layout_weight="1" />
                 </LinearLayout>
             </io.github.sdnasdas.wallswitch.GlassSource>
-
-            <com.google.android.material.bottomnavigation.BottomNavigationView
-                android:id="@+id/bottom_nav"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                app:itemIconTint="@color/bottom_nav_icon"
-                app:itemTextColor="@color/text_primary"
-                app:menu="@menu/bottom_nav" />
         </LinearLayout>
 
         <io.github.sdnasdas.wallswitch.LiquidGlassView
@@ -86,8 +74,16 @@
             android:layout_gravity="bottom"
             android:layout_marginStart="20dp"
             android:layout_marginEnd="20dp"
-            android:elevation="6dp"
-            android:visibility="gone" />
+            android:elevation="6dp">
+
+            <com.google.android.material.bottomnavigation.BottomNavigationView
+                android:id="@+id/bottom_nav"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:itemIconTint="@color/bottom_nav_capsule_icon"
+                app:itemTextColor="@color/bottom_nav_capsule_text"
+                app:menu="@menu/bottom_nav" />
+        </io.github.sdnasdas.wallswitch.LiquidGlassView>
     </FrameLayout>
 
     <include

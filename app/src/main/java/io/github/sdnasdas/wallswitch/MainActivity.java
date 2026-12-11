@@ -149,8 +149,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String STATE_LOG_OPEN = "log_open";
     private static final String STATE_SETTINGS_SCREEN = "settings_screen";
     private static final String STATE_SETTINGS_TITLE = "settings_title";
-    // 底部三栏外观：悬浮胶囊 / 贴底经典（设置页可切换，默认经典）
-    private static final String KEY_BOTTOM_NAV_CAPSULE = "bottom_nav_capsule";
+    // 底部导航统一使用悬浮胶囊
     private static final int CAPSULE_NAV_HEIGHT_DP = 58;
 
     ActivityResultLauncher<PickVisualMediaRequest> pickLauncher;
@@ -195,15 +194,6 @@ public class MainActivity extends AppCompatActivity {
     boolean libraryOpen;
     /** 最近一次系统栏避让尺寸（左、上、右、下），底部那档随底栏显隐换人垫。 */
     private final int[] barInsets = new int[4];
-    /** 底栏当前是否悬浮胶囊样式（设置页可切换）。 */
-    private boolean capsuleNav;
-    private int classicNavMinimumHeight;
-    private boolean classicNavIndicator;
-    private int classicNavTextActive;
-    private int classicNavTextInactive;
-    private int classicNavIconSize;
-    private int classicNavItemPaddingTop;
-    private int classicNavItemPaddingBottom;
 
     // ---- 此刻（整屏壁纸舞台） ----
     private StageViews stageViews;
@@ -535,12 +525,12 @@ public class MainActivity extends AppCompatActivity {
         applyPageTopInset(pageRanking);
         applyPageTopInset(pageSettings);
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navGlass.getLayoutParams();
-        int bottomMargin = capsuleNav ? barInsets[3] + dp(12) : 0;
+        int bottomMargin = barInsets[3] + dp(12);
         if (lp.bottomMargin != bottomMargin) {
             lp.bottomMargin = bottomMargin;
             navGlass.setLayoutParams(lp);
         }
-        int glass = capsuleNav && bottomNav.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE;
+        int glass = bottomNav.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE;
         if (navGlass.getVisibility() != glass) {
             navGlass.setVisibility(glass);
         }
@@ -566,7 +556,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     int floatingNavInset() {
-        if (!capsuleNav || bottomNav.getVisibility() != View.VISIBLE) {
+        if (bottomNav.getVisibility() != View.VISIBLE) {
             return 0;
         }
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navGlass.getLayoutParams();
@@ -625,77 +615,26 @@ public class MainActivity extends AppCompatActivity {
                         : getResources().getBoolean(R.bool.light_system_bars));
     }
 
-    /** 设置页那颗开关：底部三栏用悬浮胶囊还是贴底经典。 */
-    boolean capsuleNavEnabled() {
-        return prefs.getBoolean(KEY_BOTTOM_NAV_CAPSULE, false);
-    }
-
+    /** 底部导航统一使用悬浮胶囊外观。 */
     void applyBottomNavStyle() {
-        capsuleNav = capsuleNavEnabled();
         // 菜单到四栏起，BottomNavigationView 默认（LABEL_VISIBILITY_AUTO）只给选中项出文字；
-        // 四个词都是两个字放得下，强制全部常显，跟三栏时代的观感对齐（v3.197）
+        // 四个词都是两个字放得下，强制全部常显。
         bottomNav.setLabelVisibilityMode(
                 com.google.android.material.bottomnavigation.LabelVisibilityMode.LABEL_VISIBILITY_LABELED);
-        ViewGroup parent = (ViewGroup) bottomNav.getParent();
-        ViewGroup target = capsuleNav ? navGlass : findViewById(R.id.main_column);
-        ViewGroup.LayoutParams lp;
-        if (capsuleNav) {
-            lp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            bottomNav.setBackground(null);
-            bottomNav.setElevation(0f);
-            bottomNav.setItemTextAppearanceActive(R.style.TextAppearance_Ws_NavLabel);
-            bottomNav.setItemTextAppearanceInactive(R.style.TextAppearance_Ws_NavLabel);
-            bottomNav.setItemTextAppearanceActiveBoldEnabled(false);
-            bottomNav.setItemIconTintList(getColorStateList(R.color.bottom_nav_capsule_icon));
-            bottomNav.setItemTextColor(getColorStateList(R.color.bottom_nav_capsule_text));
-            bottomNav.setItemActiveIndicatorEnabled(false);
-            bottomNav.setMinimumHeight(dp(CAPSULE_NAV_HEIGHT_DP));
-            bottomNav.setItemIconSize(dp(28));
-            // 图标贴顶、文字贴底，间距 = 高度 - 上下内边距；按真机截图量出约 7dp，上下留白相等
-            bottomNav.setItemPaddingTop(dp(6.5f));
-            bottomNav.setItemPaddingBottom(dp(11.5f));
-        } else {
-            lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            bottomNav.setBackgroundColor(MaterialColors.getColor(bottomNav,
-                    com.google.android.material.R.attr.colorSurfaceContainer));
-            bottomNav.setElevation(0f);
-            bottomNav.setItemTextAppearanceActive(classicNavTextActive);
-            bottomNav.setItemTextAppearanceInactive(classicNavTextInactive);
-            bottomNav.setItemTextAppearanceActiveBoldEnabled(true);
-            bottomNav.setItemIconTintList(getColorStateList(R.color.bottom_nav_icon));
-            bottomNav.setItemTextColor(getColorStateList(R.color.text_primary));
-            bottomNav.setItemActiveIndicatorEnabled(classicNavIndicator);
-            bottomNav.setMinimumHeight(classicNavMinimumHeight);
-            bottomNav.setItemIconSize(classicNavIconSize);
-            bottomNav.setItemPaddingTop(classicNavItemPaddingTop);
-            bottomNav.setItemPaddingBottom(classicNavItemPaddingBottom);
-        }
-        if (parent != target) {
-            parent.removeView(bottomNav);
-            target.addView(bottomNav, lp);
-        } else {
-            bottomNav.setLayoutParams(lp);
-        }
-        bottomNav.setPadding(bottomNav.getPaddingLeft(), bottomNav.getPaddingTop(),
-                bottomNav.getPaddingRight(), capsuleNav ? 0 : barInsets[3]);
-        Menu navMenu = bottomNav.getMenu();
-        navMenu.findItem(R.id.nav_now).setIcon(capsuleNav ? R.drawable.ic_nav_now_filled : R.drawable.ic_nav_now);
-        navMenu.findItem(R.id.nav_gallery).setIcon(
-                capsuleNav ? R.drawable.ic_nav_gallery_filled : R.drawable.ic_photo_library);
-        navMenu.findItem(R.id.nav_ranking).setIcon(
-                capsuleNav ? R.drawable.ic_nav_ranking_filled : R.drawable.ic_nav_ranking);
-        navMenu.findItem(R.id.nav_settings).setIcon(
-                capsuleNav ? R.drawable.ic_nav_settings_filled : R.drawable.ic_settings);
-        bottomNav.requestApplyInsets();
+        bottomNav.setBackground(null);
+        bottomNav.setElevation(0f);
+        bottomNav.setItemTextAppearanceActive(R.style.TextAppearance_Ws_NavLabel);
+        bottomNav.setItemTextAppearanceInactive(R.style.TextAppearance_Ws_NavLabel);
+        bottomNav.setItemTextAppearanceActiveBoldEnabled(false);
+        bottomNav.setItemIconTintList(getColorStateList(R.color.bottom_nav_capsule_icon));
+        bottomNav.setItemTextColor(getColorStateList(R.color.bottom_nav_capsule_text));
+        bottomNav.setItemActiveIndicatorEnabled(false);
+        bottomNav.setMinimumHeight(dp(CAPSULE_NAV_HEIGHT_DP));
+        bottomNav.setItemIconSize(dp(28));
+        // 图标贴顶、文字贴底，间距 = 高度 - 上下内边距；按真机截图量出约 7dp，上下留白相等
+        bottomNav.setItemPaddingTop(dp(6.5f));
+        bottomNav.setItemPaddingBottom(dp(11.5f));
         applyBottomInset();
-    }
-
-    /** 设置页拨动「悬浮胶囊底栏」：落 key 并即时换外观。 */
-    void setCapsuleNavEnabled(boolean on) {
-        prefs.edit().putBoolean(KEY_BOTTOM_NAV_CAPSULE, on).apply();
-        applyBottomNavStyle();
     }
 
     /** 设置页拨动开发用 PRO 开关：立刻按新的权益重绑此刻页两卡。 */
@@ -712,13 +651,6 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupNavigation() {
         navGlass.setSource(findViewById(R.id.page_host));
-        classicNavIndicator = bottomNav.isItemActiveIndicatorEnabled();
-        classicNavTextActive = bottomNav.getItemTextAppearanceActive();
-        classicNavTextInactive = bottomNav.getItemTextAppearanceInactive();
-        classicNavIconSize = bottomNav.getItemIconSize();
-        classicNavMinimumHeight = bottomNav.getMinimumHeight();
-        classicNavItemPaddingTop = bottomNav.getItemPaddingTop();
-        classicNavItemPaddingBottom = bottomNav.getItemPaddingBottom();
         bottomNav.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (b - t != ob - ot) {
                 applyBottomInset();
@@ -737,12 +669,12 @@ public class MainActivity extends AppCompatActivity {
                 selectStageFace(!stageForHome);
             }
         });
+        // 系统栏高度由 navGlass 的 bottomMargin 统一避让，底栏自身不再追加底部内边距。
         bottomNav.setOnApplyWindowInsetsListener((v, insets) -> {
-            int[] b = InsetsHelper.bars(insets);
-            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(),
-                    capsuleNav ? 0 : b[3]);
+            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), 0);
             return insets;
         });
+        bottomNav.requestApplyInsets();
         applyBottomNavStyle();
     }
 
