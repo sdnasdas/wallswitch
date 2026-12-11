@@ -84,22 +84,32 @@ final class WallpaperActions {
         }
         boolean fromAll = (home && LibraryStore.ownsScope(a, LibraryStore.ALL_ID, true))
                 || (lock && LibraryStore.ownsScope(a, LibraryStore.ALL_ID, false));
-        AlertDialog.Builder builder = new AppAlertDialogBuilder(a)
-                .setTitle(R.string.design_change_library);
         if (fromAll) {
-            builder.setMessage(a.getString(R.string.design_change_library_all_message,
-                            scope, lib.name))
-                    .setPositiveButton(R.string.design_change_library_switch,
-                            (d, w) -> applyWallpaper(item, lib.id, home, lock))
-                    .setNeutralButton(R.string.design_keep_all_lib,
-                            (d, w) -> applyWallpaper(item, lib.id, home, lock, true));
-        } else {
-            builder.setMessage(a.getString(R.string.design_change_library_message,
-                            scope, lib.name))
-                    .setPositiveButton(R.string.confirm,
-                            (d, w) -> applyWallpaper(item, lib.id, home, lock));
+            View view = LayoutInflater.from(a).inflate(R.layout.dialog_change_library, null, false);
+            ((TextView) view.findViewById(R.id.tv_change_library_message)).setText(
+                    a.getString(R.string.design_change_library_all_message, scope, lib.name));
+            AlertDialog dialog = new AppAlertDialogBuilder(a)
+                    .setTitle(R.string.design_change_library)
+                    .setView(view)
+                    .show();
+            view.findViewById(R.id.btn_change_library_switch).setOnClickListener(v -> {
+                dialog.dismiss();
+                applyWallpaper(item, lib.id, home, lock);
+            });
+            view.findViewById(R.id.btn_change_library_keep).setOnClickListener(v -> {
+                dialog.dismiss();
+                applyWallpaper(item, lib.id, home, lock, true);
+            });
+            view.findViewById(R.id.btn_change_library_cancel).setOnClickListener(v -> dialog.dismiss());
+            return;
         }
-        builder.setNegativeButton(R.string.cancel, null).show();
+        new AppAlertDialogBuilder(a)
+                .setTitle(R.string.design_change_library)
+                .setMessage(a.getString(R.string.design_change_library_message, scope, lib.name))
+                .setPositiveButton(R.string.confirm,
+                        (d, w) -> applyWallpaper(item, lib.id, home, lock))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     void applyWallpaper(WallpaperStore.Item item, String libId, boolean home, boolean lock) {
