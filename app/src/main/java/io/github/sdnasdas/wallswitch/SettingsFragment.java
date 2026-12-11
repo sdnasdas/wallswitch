@@ -2,23 +2,31 @@ package io.github.sdnasdas.wallswitch;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.NumberPicker;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
@@ -29,9 +37,12 @@ import androidx.preference.SwitchPreferenceCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.imageview.ShapeableImageView;
+import com.google.android.material.shape.ShapeAppearanceModel;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -77,6 +88,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     private boolean hasScreenRequest;
     private boolean contentReady;
     private boolean refreshPending;
+    private int pinnedPreviewToken;
 
     static SettingsFragment secondary(String screenKey) {
         SettingsFragment fragment = new SettingsFragment();
@@ -302,6 +314,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
 
     @Override
     public void onDestroyView() {
+        pinnedPreviewToken++;
         contentReady = false;
         cancelRefresh();
         removeGroupDecoration();
@@ -572,22 +585,134 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         }
     }
 
-    /** 一键设置：没选过直接进两级选图；选过了给「换一张 / 清除」两条明面出口（原来清除藏在长按里）。 */
+    /** 没选过直接进两级选图；选过了先看当前固定成品图，再决定重选或清除。 */
     private void onPinnedTapped() {
-        if (!PinnedWallpaper.isConfigured(requireContext())) {
+        Context ctx = requireContext();
+        if (!PinnedWallpaper.isConfigured(ctx)) {
             host().showPinnedPicker();
             return;
         }
+        final MainActivity activity = host();
+        final Context app = ctx.getApplicationContext();
+        final String wallpaperId = PinnedWallpaper.wallpaperId(ctx);
+        final String screenKey = activeScreenKey;
+        final long epoch = activity.imageEpoch;
+        final long revision = activity.imageRevision(wallpaperId);
+        final int token = ++pinnedPreviewToken;
+        new Thread(() -> {
+            Bitmap thumb = null;
+            String cacheKey = null;
+            if (wallpaperId != null && !wallpaperId.isEmpty()) {
+                WallpaperStore.Item item = WallpaperStore.get(app, wallpaperId);
+                if (item != null) {
+                    cacheKey = "pin_" + item.id + "_" + revision;
+                    thumb = activity.previews.get(cacheKey);
+                    if (thumb == null) {
+                        thumb = activity.decodeFullHalf(app, item.id);
+                        if (thumb == null) {
+                            thumb = WallpaperStore.getThumb(app, item.id);
+                        }
+                    }
+                }
+            }
+            final Bitmap result = thumb;
+            final String resultKey = cacheKey;
+            activity.runOnUiThread(() -> {
+                if (!isAdded() || activity.isFinishing() || activity.isDestroyed()
+                        || token != pinnedPreviewToken || epoch != activity.imageEpoch
+                        || !Objects.equals(screenKey, activeScreenKey)) {
+                    return;
+                }
+                if (result != null && resultKey != null) {
+                    activity.previews.put(resultKey, result);
+                    showPinnedPreview(result);
+                } else {
+                    showPinnedPreviewMissing();
+                }
+            });
+        }, "pin-preview").start();
+    }
+
+    /** 与日志长按看图一致：悬浮小窗展示成品图完整构图，右下角叠两颗胶囊图标钮。 */
+    private void showPinnedPreview(Bitmap thumb) {
+        float density = getResources().getDisplayMetrics().density;
+        int cell = Math.max(1,
+                (getResources().getDisplayMetrics().widthPixels - dp(40)) / 2);
+        ShapeableImageView image = new ShapeableImageView(requireContext());
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setContentDescription(getString(R.string.thumb_desc));
+        image.setShapeAppearanceModel(ShapeAppearanceModel.builder()
+                .setAllCornerSizes(12 * density).build());
+        image.setImageBitmap(thumb);
+        int height = thumb.getWidth() > 0
+                ? Math.round(cell * thumb.getHeight() / (float) thumb.getWidth()) : cell;
+
+        FrameLayout content = new FrameLayout(requireContext());
+        content.addView(image, new FrameLayout.LayoutParams(cell, height));
+        LinearLayout actions = new LinearLayout(requireContext());
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END);
+        FrameLayout.LayoutParams actionsLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        actionsLp.setMargins(0, 0, dp(8), dp(8));
+        content.addView(actions, actionsLp);
+
+        ImageButton edit = pinnedPreviewAction(R.drawable.ic_edit, R.string.edit_desc);
+        ImageButton clear = pinnedPreviewAction(R.drawable.ic_eraser, R.string.pinned_clear);
+        LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        editLp.setMarginEnd(dp(6));
+        actions.addView(edit, editLp);
+        actions.addView(clear, new LinearLayout.LayoutParams(dp(36), dp(36)));
+
+        AlertDialog dialog = new AppAlertDialogBuilder(requireContext())
+                .setBackground(new ColorDrawable(Color.TRANSPARENT))
+                .setBackgroundInsetStart(0)
+                .setBackgroundInsetTop(0)
+                .setBackgroundInsetEnd(0)
+                .setBackgroundInsetBottom(0)
+                .setView(content)
+                .show();
+        edit.setOnClickListener(v -> {
+            dialog.dismiss();
+            host().showPinnedPicker();
+        });
+        clear.setOnClickListener(v -> {
+            dialog.dismiss();
+            host().clearPinned();
+        });
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setLayout(cell, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private ImageButton pinnedPreviewAction(int iconRes, int descriptionRes) {
+        ImageButton button = new ImageButton(requireContext());
+        button.setImageResource(iconRes);
+        button.setContentDescription(getString(descriptionRes));
+        button.setBackgroundResource(R.drawable.pinned_preview_action_bg);
+        button.setImageTintList(getResources().getColorStateList(R.color.pinned_preview_action_icon));
+        button.setMinimumWidth(0);
+        button.setMinimumHeight(0);
+        int pad = dp(8);
+        button.setPadding(pad, pad, pad, pad);
+        return button;
+    }
+
+    /** 图丢了也保留两个出口，避免固定配置只剩一个无效入口。 */
+    private void showPinnedPreviewMissing() {
         new AppAlertDialogBuilder(requireContext())
-                .setTitle(R.string.pinned_title)
-                .setItems(new CharSequence[]{getString(R.string.pinned_pick), getString(R.string.pinned_clear)},
-                        (d, which) -> {
-                            if (which == 0) {
-                                host().showPinnedPicker();
-                            } else {
-                                host().clearPinned();
-                            }
-                        })
+                .setTitle(R.string.settings_design_pinned)
+                .setMessage(R.string.log_thumb_gone)
+                .setPositiveButton(R.string.edit_desc, (d, which) -> {
+                    d.dismiss();
+                    host().showPinnedPicker();
+                })
+                .setNegativeButton(R.string.pinned_clear, (d, which) -> {
+                    d.dismiss();
+                    host().clearPinned();
+                })
                 .show();
     }
 
