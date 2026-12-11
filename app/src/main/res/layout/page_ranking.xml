@@ -13,7 +13,20 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         app:title="@string/rank_page_title"
-        app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
+        app:titleTextAppearance="?attr/textAppearanceTitleLarge">
+
+        <!-- 右上角粉笔擦：清空两面上屏统计（圆形图标按钮，点按弹二次确认） -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_rank_clear"
+            style="?attr/materialIconButtonFilledStyle"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="16dp"
+            android:contentDescription="@string/rank_clear_desc"
+            app:icon="@drawable/ic_eraser"
+            app:iconSize="20dp" />
+    </com.google.android.material.appbar.MaterialToolbar>
 
     <io.github.sdnasdas.wallswitch.CapsuleTabsView
         android:id="@+id/rank_scope_toggle"

@@ -74,6 +74,30 @@ final class RankingController {
                 refreshRanking();
             }
         });
+        // 右上角粉笔擦：二次确认后把两面上屏统计整包清零
+        a.findViewById(R.id.btn_rank_clear).setOnClickListener(v -> showClearConfirm());
+    }
+
+    /** 清空上屏统计的二次确认：文案里写明影响范围（两面全清、从 0 重新算、不可恢复）。 */
+    private void showClearConfirm() {
+        new AppAlertDialogBuilder(a)
+                .setTitle(R.string.rank_clear_title)
+                .setMessage(R.string.rank_clear_msg)
+                .setPositiveButton(R.string.rank_clear_confirm, (dialog, which) -> clearAllStats())
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** 后台清账、回主线程重刷榜单（与 toggleExclude 同款套路）。 */
+    private void clearAllStats() {
+        new Thread(() -> {
+            WallpaperStats.clearAll(a.getApplicationContext());
+            a.runOnUiThread(() -> {
+                if (!a.isFinishing() && !a.isDestroyed()) {
+                    refreshRanking();
+                }
+            });
+        }, "rank-clear").start();
     }
 
     /** 悬浮底栏出现时，把最后一名留在胶囊上方。 */

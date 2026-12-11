@@ -1159,6 +1159,9 @@ public class MainActivity extends AppCompatActivity {
                 });
             }
         }, "app-catchup").start();
+        // 上屏统计（v3.202）：当前这张若已停留满 5 分钟且没结算过，回到前台当场记一笔
+        WallpaperStats.settleVisible(this, true);
+        WallpaperStats.settleVisible(this, false);
         WidgetProvider.updateWidget(this);
         // 通知不跨重启存活、也可能被 ROM 清掉：回到应用时兜底补发/刷新常驻通知
         StatusNotifier.update(this);

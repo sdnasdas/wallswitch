@@ -593,6 +593,10 @@
     <string name="rank_summary">%1$d 张上过屏 · 合计 %2$d 次</string>
     <string name="rank_empty">还没有上屏记录\n（v3.188 起开始统计）</string>
     <string name="rank_count">%1$d 次</string>
+    <string name="rank_clear_desc">清空上屏统计</string>
+    <string name="rank_clear_title">清空上屏统计？</string>
+    <string name="rank_clear_msg">桌面和锁屏两面的上屏次数与最近上屏时间全部清零，所有壁纸从 0 重新统计，清空后无法恢复。</string>
+    <string name="rank_clear_confirm">清空</string>
     <!-- 领奖台三柱与紧凑榜（v3.197 定稿：B 方案 + 长按排除 + 灰显沉底） -->
     <string name="rank_podium">第 %1$d 名</string>
     <string name="rank_rel_today">今天</string>

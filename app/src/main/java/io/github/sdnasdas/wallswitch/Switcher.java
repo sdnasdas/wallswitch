@@ -331,6 +331,8 @@ public class Switcher {
     /** @param countShown 要不要记一次上屏统计（重编分叉换指针时传 false：屏上还是同一张图） */
     private static boolean applyById(Context ctx, String libId, String wallpaperId, boolean forHome,
                                      boolean countShown) {
+        // 结算被切走的那张要先留住指针：下一行马上把它覆盖成新图
+        String outgoing = getCurrent(ctx, libId, forHome);
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putString(progressBase(libId, forHome) + "_current", wallpaperId).apply();
         boolean applied;
@@ -355,10 +357,14 @@ public class Switcher {
         // 成功后刷新小组件缩略图与常驻通知。v3.81 起只有一条通知，但桌面与锁屏切完都得刷它
         //（以前只在 forHome 时刷，那时锁屏根本没有对应的状态可显示）
         if (applied) {
-            // 详细信息里的「上屏次数 / 最近一次上屏」：成功上屏只排定，满 5 分钟仍当值才结算
+            // 详细信息里的「上屏次数 / 最近一次上屏」：v3.202 起切图当场现算停留 ——
+            // 被切走的那张满 5 分钟就立刻记一笔（时间戳写它的上屏时刻），新图从现在起算；
+            // 分叉不是一次新的上屏（屏上还是同一张），只把在屏 id 换成新条目，停留连续
             if (countShown) {
-                WallpaperStats.scheduleShownCheck(ctx, wallpaperId, forHome,
-                        System.currentTimeMillis());
+                WallpaperStats.settleShown(ctx, forHome, outgoing);
+                WallpaperStats.noteShownStart(ctx, wallpaperId, forHome);
+            } else {
+                WallpaperStats.continueShown(ctx, wallpaperId, forHome);
             }
             WidgetProvider.updateWidget(ctx);
             StatusNotifier.update(ctx);

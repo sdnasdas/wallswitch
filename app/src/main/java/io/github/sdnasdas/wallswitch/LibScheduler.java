@@ -172,12 +172,17 @@ public class LibScheduler {
             }
             boolean changed = !live.equals(target);
             if (changed) {
+                // 统计结算要赶在槽位指针换走之前：settleVisible 靠「在屏 id == 槽位库当前指针」
+                // 校验，换完库就对不上了。被换下的那张满 5 分钟在这里当场记一笔
+                WallpaperStats.settleVisible(ctx, forHome);
                 // 自带「换库」日志行（SwitchLog.recordSwitchLib）与库内定时从此刻重新起算
                 LibraryStore.setSlotLib(ctx, forHome, target);
             }
             // 即使当前已经是目标库，也要记下本段已执行；否则下一次库不一致时又会被补切纠正。
             markCurrentApplied(ctx, forHome);
             if (changed) {
+                // 统计：新库当前那张从这里起算。以前换库上屏从不记账，排行页对时段换库系统性少记
+                WallpaperStats.noteShownStart(ctx, Switcher.getCurrent(ctx, target, forHome), forHome);
                 if (forHome) {
                     // 桌面由引擎画：标脏让新库那张立刻上屏（与 applySlotLib 同款，引擎没激活就是空响）
                     WallSwitchService.notifyWallpaperChanged();
