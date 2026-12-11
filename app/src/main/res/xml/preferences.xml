@@ -85,13 +85,6 @@
 
         <Preference
             app:iconSpaceReserved="false"
-            app:icon="@drawable/ic_arrow_downward"
-            app:key="quick_sheet_dismiss_threshold_dp"
-            app:persistent="false"
-            app:title="@string/settings_quick_threshold_title" />
-
-        <Preference
-            app:iconSpaceReserved="false"
             app:icon="@drawable/ic_apps"
             app:key="launcher_overlay"
             app:persistent="false"

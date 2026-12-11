@@ -10,12 +10,6 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 final class QuickSetSheetDialog extends BottomSheetDialog {
-    static final String KEY_DISMISS_THRESHOLD_DP = "quick_sheet_dismiss_threshold_dp";
-    static final int DEFAULT_THRESHOLD_DP = 100;
-    static final int MIN_THRESHOLD_DP = 20;
-    static final int MAX_THRESHOLD_DP = 300;
-    static final int THRESHOLD_STEP_DP = 10;
-
     private final View panel;
     private final View grid;
     private final DragGesture gesture;
@@ -27,18 +21,11 @@ final class QuickSetSheetDialog extends BottomSheetDialog {
         setContentView(content);
         panel = findViewById(com.google.android.material.R.id.design_bottom_sheet);
         grid = content.findViewById(R.id.rv_quick_picks);
-        gesture = new DragGesture(thresholdDp(context) * context.getResources().getDisplayMetrics().density,
-                ViewConfiguration.get(context).getScaledTouchSlop());
+        // 阈值固定为 0：越过触摸 slop 后立即跟手，保留网格滚动隔离。
+        gesture = new DragGesture(0f, ViewConfiguration.get(context).getScaledTouchSlop());
         getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         getBehavior().setSkipCollapsed(true);
         getBehavior().setDraggable(false);
-    }
-
-    static int thresholdDp(Context context) {
-        int value = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-                .getInt(KEY_DISMISS_THRESHOLD_DP, DEFAULT_THRESHOLD_DP);
-        return Math.max(MIN_THRESHOLD_DP, Math.min(MAX_THRESHOLD_DP, value))
-                / THRESHOLD_STEP_DP * THRESHOLD_STEP_DP;
     }
 
     @Override

@@ -173,11 +173,9 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         });
         click("pinned", this::onPinnedTapped);
         toggle("night_filter", on -> Switcher.setNightFilterEnabled(requireContext(), on));
-        toggle("bottom_nav_capsule", on -> host().setCapsuleNavEnabled(on));
         click("night_period", this::pickNightPeriod);
         click("transition", this::pickTransition);
         click("motion", this::pickMotion);
-        click(QuickSetSheetDialog.KEY_DISMISS_THRESHOLD_DP, this::pickQuickSheetThreshold);
         click("launcher_overlay", () -> {
             if (LauncherPreviewOverlay.overlayFile(requireContext()).exists()) {
                 host().showLauncherOverlayMenu();
@@ -528,7 +526,6 @@ public class SettingsFragment extends PreferenceFragmentCompat {
             return pin == null ? getString(R.string.settings_state_unset) : pin;
         });
         checked("night_filter", () -> Switcher.nightFilterEnabled(ctx));
-        checked("bottom_nav_capsule", () -> host().capsuleNavEnabled());
         checked("dev_pro_enabled", () -> ProGate.isPro(ctx));
         summary("night_period", () -> getString(R.string.night_period_summary,
                 hourText(Switcher.nightStartMinutes(ctx)), hourText(Switcher.nightEndMinutes(ctx))));
@@ -536,12 +533,6 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         summary("motion", this::motionLabel);
         summary("settings_motion", () -> getString(R.string.settings_design_motion_summary,
                 transitionLabel(), motionLabel()));
-        summary(QuickSetSheetDialog.KEY_DISMISS_THRESHOLD_DP, () -> {
-            int threshold = QuickSetSheetDialog.thresholdDp(ctx);
-            DisplayMetrics metrics = getResources().getDisplayMetrics();
-            return getString(R.string.settings_quick_threshold_summary, threshold,
-                    Math.round(threshold * metrics.density * 100f / metrics.heightPixels));
-        });
         summary("launcher_overlay", () -> getString(LauncherPreviewOverlay.overlayFile(ctx).exists()
                 ? R.string.launcher_overlay_set : R.string.settings_state_unset));
         summary("export_dir", () -> WallpaperExporter.isConfigured(ctx)
@@ -811,45 +802,6 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                             d.dismiss();
                         })
                 .setNegativeButton(android.R.string.cancel, null)
-                .show();
-    }
-
-    private void pickQuickSheetThreshold() {
-        Context ctx = requireContext();
-        int min = QuickSetSheetDialog.MIN_THRESHOLD_DP;
-        int step = QuickSetSheetDialog.THRESHOLD_STEP_DP;
-        int count = (QuickSetSheetDialog.MAX_THRESHOLD_DP - min) / step + 1;
-        String[] values = new String[count];
-        for (int i = 0; i < count; i++) {
-            values[i] = String.valueOf(min + i * step);
-        }
-        NumberPicker picker = new NumberPicker(ctx);
-        picker.setMinValue(0);
-        picker.setMaxValue(count - 1);
-        picker.setDisplayedValues(values);
-        picker.setWrapSelectorWheel(false);
-        picker.setValue((QuickSetSheetDialog.thresholdDp(ctx) - min) / step);
-        int pad = dp(16);
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        row.setPadding(pad, pad / 2, pad, 0);
-        row.addView(host().wheelColumn(picker, getString(R.string.settings_quick_threshold_unit)));
-        new AppAlertDialogBuilder(ctx)
-                .setTitle(R.string.settings_quick_threshold_title)
-                .setMessage(R.string.settings_quick_threshold_description)
-                .setView(row)
-                .setPositiveButton(R.string.confirm, (dialog, which) -> {
-                    picker.clearFocus();
-                    settings().edit().putInt(QuickSetSheetDialog.KEY_DISMISS_THRESHOLD_DP,
-                            min + picker.getValue() * step).apply();
-                    refreshAll();
-                })
-                .setNeutralButton(R.string.settings_quick_threshold_reset, (dialog, which) -> {
-                    settings().edit().remove(QuickSetSheetDialog.KEY_DISMISS_THRESHOLD_DP).apply();
-                    refreshAll();
-                })
-                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
