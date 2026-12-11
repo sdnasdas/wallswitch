@@ -355,9 +355,10 @@ public class Switcher {
         // 成功后刷新小组件缩略图与常驻通知。v3.81 起只有一条通知，但桌面与锁屏切完都得刷它
         //（以前只在 forHome 时刷，那时锁屏根本没有对应的状态可显示）
         if (applied) {
-            // 详细信息里的「上屏次数 / 最近一次上屏」：所有上屏都从这里出，记在这一处就不会漏
+            // 详细信息里的「上屏次数 / 最近一次上屏」：成功上屏只排定，满 5 分钟仍当值才结算
             if (countShown) {
-                WallpaperStats.recordShown(ctx, wallpaperId, forHome);
+                WallpaperStats.scheduleShownCheck(ctx, wallpaperId, forHome,
+                        System.currentTimeMillis());
             }
             WidgetProvider.updateWidget(ctx);
             StatusNotifier.update(ctx);

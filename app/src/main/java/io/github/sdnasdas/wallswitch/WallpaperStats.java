@@ -3,9 +3,15 @@ package io.github.sdnasdas.wallswitch;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import androidx.work.Data;
+import androidx.work.ExistingWorkPolicy;
+import androidx.work.OneTimeWorkRequest;
+import androidx.work.WorkManager;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 每张壁纸的上屏统计（v3.188，详细信息面板用）：桌面、锁屏各自的上屏次数与最近一次上屏时刻。
@@ -15,18 +21,47 @@ import java.util.Map;
  * 备份包本来就带着这份 xml（{@link BackupStore}），还原也一起回来，不新增条目。
  *
  * <p>键：{@code st_<h|l>_n_<id>}（次数）、{@code st_<h|l>_t_<id>}（墙钟毫秒）。
- * 只从 {@link Switcher} 的统一上屏出口记，图被彻底删除时由 {@link WallpaperStore} 清掉。
- * v3.188 之前的上屏没有记录，老壁纸从 0 开始算。
+ * 只从 {@link Switcher} 的统一上屏出口排定，满 5 分钟仍在该面当值才结算；图被彻底删除时由
+ * {@link WallpaperStore} 清掉。v3.188 之前的上屏没有记录，老壁纸从 0 开始算。
  */
 public final class WallpaperStats {
 
     private static final String PREFS_NAME = "settings";
+    private static final long MIN_SHOWN_MILLIS = 5 * 60 * 1000L;
+    private static final String WORK_PREFIX = "wallpaper_stats_check_";
+
+    static final String KEY_WALLPAPER_ID = "wallpaper_id";
+    static final String KEY_FOR_HOME = "for_home";
+    static final String KEY_SINCE = "since_millis";
 
     private WallpaperStats() {
     }
 
-    /** 记一次上屏（成功之后才调）。 */
-    public static void recordShown(Context ctx, String wallpaperId, boolean forHome) {
+    /** 上屏成功后排一次 5 分钟后的结算；同一面新换图会 REPLACE 掉旧任务并重新起算。 */
+    public static void scheduleShownCheck(Context ctx, String wallpaperId, boolean forHome, long since) {
+        if (wallpaperId == null || wallpaperId.isEmpty()) {
+            return;
+        }
+        Data data = new Data.Builder()
+                .putString(KEY_WALLPAPER_ID, wallpaperId)
+                .putBoolean(KEY_FOR_HOME, forHome)
+                .putLong(KEY_SINCE, since)
+                .build();
+        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(WallpaperStatsWorker.class)
+                .setInitialDelay(MIN_SHOWN_MILLIS, TimeUnit.MILLISECONDS)
+                .setInputData(data)
+                .build();
+        try {
+            WorkManager.getInstance(ctx.getApplicationContext()).enqueueUniqueWork(
+                    WORK_PREFIX + (forHome ? "home" : "lock"),
+                    ExistingWorkPolicy.REPLACE,
+                    request);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 记一次上屏；since 传实际上屏时刻，不是 5 分钟后的结算时刻。 */
+    public static void recordShown(Context ctx, String wallpaperId, boolean forHome, long since) {
         if (wallpaperId == null || wallpaperId.isEmpty()) {
             return;
         }
@@ -34,7 +69,7 @@ public final class WallpaperStats {
         String count = countKey(wallpaperId, forHome);
         prefs.edit()
                 .putInt(count, prefs.getInt(count, 0) + 1)
-                .putLong(timeKey(wallpaperId, forHome), System.currentTimeMillis())
+                .putLong(timeKey(wallpaperId, forHome), since > 0L ? since : System.currentTimeMillis())
                 .apply();
     }
 
