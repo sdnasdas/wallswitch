@@ -76,6 +76,18 @@ final class RankingController {
         });
     }
 
+    /** 悬浮底栏出现时，把最后一名留在胶囊上方。 */
+    void setBottomInset(int inset) {
+        if (recycler == null) {
+            return;
+        }
+        int bottom = a.dp(16) + inset;
+        if (recycler.getPaddingBottom() != bottom) {
+            recycler.setPadding(recycler.getPaddingLeft(), recycler.getPaddingTop(),
+                    recycler.getPaddingRight(), bottom);
+        }
+    }
+
     /** 每次进页/切面都现读：统计键在偏好里，扫描与库名反查都放到后台。 */
     void refreshRanking() {
         int token = ++pageToken;

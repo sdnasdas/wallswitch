@@ -539,6 +539,7 @@ public class MainActivity extends AppCompatActivity {
         if (gallery.isInitialized()) {
             gallery.setBottomInset(inset);
         }
+        ranking.setBottomInset(inset);
         androidx.fragment.app.Fragment settings = getSupportFragmentManager()
                 .findFragmentById(R.id.settings_container);
         if (settings instanceof SettingsFragment) {
