@@ -217,6 +217,17 @@ public class WallSwitchService extends GLWallpaperService {
         }
     }
 
+    /** 主线程调：{@link HomePreview} 开始 / 取景变了 / 结束，让活引擎跟着画。 */
+    static void notifyPreviewChanged() {
+        for (WallEngine engine : ENGINES) {
+            engine.applyPreview();
+        }
+    }
+
+    public static void onHomePreviewFailure() {
+        HomePreview.fail();
+    }
+
     /** 打开系统动态壁纸选择器并预选本引擎，引导用户激活引擎模式。 */
     public static void openActivator(Activity activity) {
         Intent intent = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
@@ -489,6 +500,9 @@ public class WallSwitchService extends GLWallpaperService {
             }
         };
 
+        /** 引擎已接到的预览位图（主线程读写）：只在它换了的那一下停实况，拖动时每帧不重复停。 */
+        private Bitmap previewApplied;
+
         @Override
         public void onCreate(SurfaceHolder surfaceHolder) {
             super.onCreate(surfaceHolder);
@@ -501,6 +515,9 @@ public class WallSwitchService extends GLWallpaperService {
             setEGLConfigChooser(8, 8, 8, 0, 0, 0);
             setRenderer(renderer);
             setRenderMode(RENDERMODE_WHEN_DIRTY);
+            // 预览期间引擎被系统重建：新引擎也得接着画预览，不能闪回原壁纸
+            previewApplied = HomePreview.bitmap();
+            renderer.setPreview(previewApplied, HomePreview.rect());
             requestRender();
             // 「按住播放」需要桌面上的按下事件。壁纸引擎默认收不到触摸，必须显式开；
             // 开了之后事件走公开的 onTouchEvent（框架内部那个 onSurfaceEvent 不是可覆写的钩子，
@@ -574,13 +591,36 @@ public class WallSwitchService extends GLWallpaperService {
 
         /** 查「这张壁纸有没有实况段、取景框多大」，查到就丢给 GL 起播（后台线程做 IO）。 */
         private void startMotionForCurrent(boolean loop) {
+            // 桌面实景预览期间画的是取景中那张，当前壁纸的实况不该冒出来
+            if (HomePreview.isActive()) {
+                return;
+            }
             DRAW_EXECUTOR.execute(() -> prepareAndStartMotion(loop));
+        }
+
+        void applyPreview() {
+            WallpaperRenderer r = renderer;
+            if (r == null) {
+                return;
+            }
+            Bitmap bmp = HomePreview.bitmap();
+            if (bmp != previewApplied) {
+                previewApplied = bmp;
+                if (bmp != null) {
+                    stopMotion();
+                }
+            }
+            r.setPreview(bmp, HomePreview.rect());
         }
 
         /** 按当前这一档接上或断开实况（设置页改完立刻调，不用等下一次重绘）。 */
         void applyMotionMode() {
             mainHandler.removeCallbacks(loopTick);
             mainHandler.removeCallbacks(gateTick);
+            if (HomePreview.isActive()) {
+                stopMotion();
+                return;
+            }
             if (MOTION_LOOP.equals(motionMode(WallSwitchService.this))) {
                 if (isMotionGated(WallSwitchService.this)) {
                     perfThermalSkips.incrementAndGet();
@@ -625,7 +665,11 @@ public class WallSwitchService extends GLWallpaperService {
                 // 那里没人兜 NPE，会把 GLThread 带崩
                 final WallpaperRenderer r = renderer;
                 if (r != null) {
-                    queueEvent(() -> r.startMotion(f, offset, length, rect, loop));
+                    queueEvent(() -> {
+                        if (!HomePreview.isActive()) {
+                            r.startMotion(f, offset, length, rect, loop);
+                        }
+                    });
                 }
             } catch (Throwable t) {
                 recordEngineCrash(ctx, t);
@@ -672,6 +716,7 @@ public class WallSwitchService extends GLWallpaperService {
         @Override
         public void onDestroy() {
             ENGINES.remove(this);
+            HomePreview.onHomeVisibilityChanged(this, false);
             mainHandler.removeCallbacks(holdFired);
             mainHandler.removeCallbacks(loopTick);
             mainHandler.removeCallbacks(gateTick);
@@ -713,11 +758,15 @@ public class WallSwitchService extends GLWallpaperService {
             if (renderer != null) {
                 renderer.setVisible(visible);
             }
+            if (!isPreview()) {
+                HomePreview.onHomeVisibilityChanged(this, visible);
+            }
             if (visible) {
                 scheduleDraw(false);
                 // 「回桌面时切换」（v3.152）：预览引擎不切（选择器里翻一下也换图就乱了）；
+                // 桌面实景预览期间也不切：那一下回桌面是为了看取景，不是用户回桌面。
                 // 节流与是否该切由 Switcher 收口，后台线程执行
-                if (!isPreview() && LibraryStore.TRIGGER_RETURN.equals(
+                if (!isPreview() && !HomePreview.isActive() && LibraryStore.TRIGGER_RETURN.equals(
                         LibraryStore.scopeTriggerMode(WallSwitchService.this, true))) {
                     DRAW_EXECUTOR.execute(() -> Switcher.switchOnHomeReturn(WallSwitchService.this));
                 }
@@ -756,7 +805,8 @@ public class WallSwitchService extends GLWallpaperService {
             }
             // 循环档：每次重绘（进桌面 / 切完图 / Surface 重建）都确认一遍该不该在播。
             // renderer.startMotion 对「同一区间且还在播」直接返回，所以这样反复调不会重开解码器
-            if (MOTION_LOOP.equals(motionMode(WallSwitchService.this)) && lastFaultDiag == null) {
+            if (!HomePreview.isActive()
+                    && MOTION_LOOP.equals(motionMode(WallSwitchService.this)) && lastFaultDiag == null) {
                 if (isMotionGated(WallSwitchService.this)) {
                     perfThermalSkips.incrementAndGet();
                     mainHandler.removeCallbacks(gateTick);

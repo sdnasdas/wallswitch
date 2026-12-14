@@ -761,6 +761,23 @@
     <string name="export_dir_cancel">取消导出目录</string>
     <string name="update_downloading_tap">下载中 %1$d%% · 点按取消</string>
     <string name="edit_preview_toggle">桌面图标预览</string>
+    <string name="home_preview_entry">实景预览</string>
+    <string name="home_preview_title">桌面实景预览</string>
+    <string name="home_preview_inactive">需先在「壁纸接管」中启用本应用的动态壁纸，才能到真实桌面预览。现在可继续使用截图叠加预览。</string>
+    <string name="home_preview_screenshot">截图预览</string>
+    <string name="home_preview_permission_title">开启桌面遥控器</string>
+    <string name="home_preview_permission_message">允许「显示在其他应用上层」后，可在真实桌面用小遥控器移动、缩放壁纸。调好后返回取景页保存，预览不会覆盖原壁纸。\n\n不授权也可到桌面查看，从通知或最近任务返回取景页再调整；未开启通知权限时，请使用最近任务返回。</string>
+    <string name="home_preview_authorize">去授权</string>
+    <string name="home_preview_watch_only">只看预览</string>
+    <string name="home_preview_watch_hint">当前仅查看预览，从通知或最近任务返回取景页继续调整</string>
+    <string name="home_preview_notification">临时预览中 · 点此返回取景页保存</string>
+    <string name="home_preview_failed">无法显示桌面预览，请检查壁纸接管与悬浮窗权限</string>
+    <string name="home_preview_handle_accessibility">拖动把手移动遥控器</string>
+    <string name="home_preview_pad">单指拖动壁纸\n双指缩放</string>
+    <string name="home_preview_minimize">收起遥控器</string>
+    <string name="home_preview_expand">展开遥控器</string>
+    <string name="home_preview_cancel">撤销并返回</string>
+    <string name="home_preview_accept">调好了</string>
     <!-- v3.152：触发方式（定时/回桌面）+ 夜间亮度过滤；v3.170：锁屏加「灭屏」档，
          触发方式与最小间隔从设置页挪进每一面自己的设置面板 -->
     <string name="trigger_mode_title">触发方式</string>

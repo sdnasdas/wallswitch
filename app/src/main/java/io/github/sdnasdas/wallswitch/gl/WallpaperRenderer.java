@@ -103,6 +103,26 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
     /** 实况纹理单独占一个纹理单元，避免和静态纹理（单元 0）互相顶掉绑定。 */
     private static final int MOTION_TEXTURE_UNIT = 1;
 
+    /** 桌面实景预览：uRect = 取景框在纹理上的归一化 {左, 上, 右, 下}（v 从顶部起算）。 */
+    private static final String PREVIEW_VERTEX_SHADER =
+            "attribute vec2 aCorner;\n"
+            + "uniform vec4 uRect;\n"
+            + "varying highp vec2 vTexCoord;\n"
+            + "void main() {\n"
+            + "  gl_Position = vec4(aCorner, 0.0, 1.0);\n"
+            + "  vec2 t = aCorner * 0.5 + 0.5;\n"
+            + "  vTexCoord = vec2(mix(uRect.x, uRect.z, t.x), mix(uRect.w, uRect.y, t.y));\n"
+            + "}\n";
+
+    // 放大 8 倍时 mediump 的纹理坐标只够分辨约 1/2048，大纹理上会糊成块
+    private static final String PREVIEW_FRAGMENT_SHADER =
+            "precision highp float;\n"
+            + "uniform sampler2D uTexture;\n"
+            + "varying highp vec2 vTexCoord;\n"
+            + "void main() {\n"
+            + "  gl_FragColor = texture2D(uTexture, vTexCoord);\n"
+            + "}\n";
+
     private final Context appContext;
     /** 请求画一帧（RENDERMODE_WHEN_DIRTY 下的脏标记），由引擎提供（GLEngine::requestRender）。 */
     private final Runnable requestRenderHook;
@@ -173,6 +193,18 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
     private int motionCropVh;
     /** 本次已在播的「文件#区间」，用来挡住重复的起播请求（按住时手指抖动会连发 DOWN）。 */
     private String motionKey;
+
+    // ---- 桌面实景预览：两个 volatile 任意线程写，其余只在 GL 线程读写 ----------------
+    /** 取景页那张源图；非 null 时整帧改画它，静态与实况都让位。位图归取景页，这里不回收。 */
+    private volatile Bitmap previewBitmap;
+    private volatile float[] previewRect;
+    /** 已上传成 previewTex 的是哪张；与 previewBitmap 不一致就在下一帧重传或删掉。 */
+    private Bitmap previewUploaded;
+    private int previewTex;
+    private int previewProgram;
+    private int previewACornerLoc;
+    private int previewURectLoc;
+    private int previewUTexLoc;
 
     public WallpaperRenderer(Context appContext, Runnable requestRenderHook, Runnable replayHook,
                              Runnable motionCycleHook) {
@@ -250,6 +282,13 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
         if (v && currentTex != 0) {
             requestRenderHook.run();
         }
+    }
+
+    // 不可见期间 GL 线程可能暂停，上传与删除留到 onDrawFrame。
+    public void setPreview(Bitmap bmp, float[] rectNorm) {
+        previewRect = rectNorm;
+        previewBitmap = bmp;
+        requestRenderHook.run();
     }
 
     /**
@@ -412,6 +451,13 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
         nextTex = 0;
         deleteTex(blurTex);
         blurTex = 0;
+        deleteTex(previewTex);
+        previewTex = 0;
+        previewUploaded = null;
+        if (previewProgram != 0) {
+            GLES20.glDeleteProgram(previewProgram);
+            previewProgram = 0;
+        }
         if (motionProgram != 0) {
             GLES20.glDeleteProgram(motionProgram);
             motionProgram = 0;
@@ -445,6 +491,10 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
             // 此刻新上下文里还没建过任何对象，所以删旧纹理号只是空操作，不会误删刚建的东西。
             dropMotionEverything();
             motionProgram = 0;
+            // 预览纹理同样随上下文作废；位图引用还在，下一帧照 previewBitmap 重传
+            previewTex = 0;
+            previewUploaded = null;
+            previewProgram = 0;
             // 纹理与着色器程序随上下文一起失效：全部清掉，引擎经 replayHook 重放上传
             deleteTex(currentTex);
             currentTex = 0;
@@ -477,12 +527,26 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
         try {
             drawFrame();
         } catch (Throwable t) {
-            reportFailure(t);
+            if (previewBitmap != null) {
+                WallSwitchService.onHomePreviewFailure();
+            } else {
+                reportFailure(t);
+            }
         }
     }
 
     private void drawFrame() {
         WallSwitchService.perfFrames.incrementAndGet();
+        if (previewBitmap != null || previewUploaded != null) {
+            MotionPlayer stale = motionPlayer;
+            if (stale != null && !stale.isAlive()) {
+                // 进预览时已停播；解码器收尾后在这儿释放，不等预览结束
+                finishMotion();
+            }
+            if (drawPreview()) {
+                return;
+            }
+        }
         MotionPlayer player = motionPlayer;
         if (player != null) {
             if (!player.isAlive()) {
@@ -641,7 +705,123 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
         GLES20.glDrawArrays(GL10.GL_TRIANGLE_STRIP, 0, 4);
     }
 
+    // 未就绪时仍画当前壁纸，避免露出系统静态兜底图。
+    private boolean drawPreview() {
+        Bitmap want = previewBitmap;
+        if (want != previewUploaded) {
+            deleteTex(previewTex);
+            previewTex = 0;
+            previewUploaded = null;
+        }
+        if (want == null || want.isRecycled() || viewportW <= 0 || viewportH <= 0) {
+            return false;
+        }
+        float[] r = previewRect;
+        if (r == null || r.length < 4 || r[2] <= r[0] || r[3] <= r[1]) {
+            return false;
+        }
+        if (previewProgram == 0 && !buildPreviewProgram()) {
+            WallSwitchService.onHomePreviewFailure();
+            return false;
+        }
+        if (previewTex == 0) {
+            previewTex = uploadPreview(want);
+            if (previewTex == 0) {
+                WallSwitchService.onHomePreviewFailure();
+                return false;
+            }
+            previewUploaded = want;
+        }
+        float[] crop = MotionSource.cropForViewport(r, want.getWidth(), want.getHeight(),
+                viewportW / (float) viewportH);
+        float left = crop[0] - crop[2] / 2f;
+        float right = crop[0] + crop[2] / 2f;
+        float top = 1f - crop[1] - crop[3] / 2f;
+        float bottom = 1f - crop[1] + crop[3] / 2f;
+        GLES20.glClearColor(0x1A / 255f, 0x1A / 255f, 0x1A / 255f, 1f);
+        GLES20.glClear(GL10.GL_COLOR_BUFFER_BIT);
+        GLES20.glUseProgram(previewProgram);
+        quadBuf.position(0);
+        GLES20.glVertexAttribPointer(previewACornerLoc, 2, GL10.GL_FLOAT, false, 8, quadBuf);
+        GLES20.glEnableVertexAttribArray(previewACornerLoc);
+        GLES20.glUniform4f(previewURectLoc, left, top, right, bottom);
+        GLES20.glUniform1i(previewUTexLoc, 0);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GL10.GL_TEXTURE_2D, previewTex);
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GL10.GL_SRC_ALPHA, GL10.GL_ONE_MINUS_SRC_ALPHA);
+        GLES20.glDrawArrays(GL10.GL_TRIANGLE_STRIP, 0, 4);
+        return true;
+    }
+
+    /** 取景页的源图可能是全景长图，超出 GL_MAX_TEXTURE_SIZE 就先等比缩一份再传。 */
+    private int uploadPreview(Bitmap src) {
+        int[] max = new int[1];
+        GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, max, 0);
+        int limit = max[0] > 0 ? max[0] : 4096;
+        int longest = Math.max(src.getWidth(), src.getHeight());
+        Bitmap scaled = null;
+        try {
+            if (longest > limit) {
+                float k = limit / (float) longest;
+                scaled = Bitmap.createScaledBitmap(src,
+                        Math.max(1, Math.round(src.getWidth() * k)),
+                        Math.max(1, Math.round(src.getHeight() * k)), true);
+            }
+            return uploadTexture(scaled != null ? scaled : src);
+        } catch (Throwable t) {
+            // 缩放 OOM 之类：这一帧退回画当前壁纸，预览不出来但桌面不黑
+            return 0;
+        } finally {
+            if (scaled != null && scaled != src) {
+                scaled.recycle();
+            }
+        }
+    }
+
+    private boolean buildPreviewProgram() {
+        try {
+            int[] precision = new int[1];
+            GLES20.glGetShaderPrecisionFormat(GLES20.GL_FRAGMENT_SHADER, GLES20.GL_HIGH_FLOAT,
+                    new int[2], 0, precision, 0);
+            String qualifier = precision[0] > 0 ? "highp" : "mediump";
+            int vs = compileShader(GLES20.GL_VERTEX_SHADER,
+                    PREVIEW_VERTEX_SHADER.replace("highp", qualifier));
+            int fs = compileShader(GLES20.GL_FRAGMENT_SHADER,
+                    PREVIEW_FRAGMENT_SHADER.replace("highp", qualifier));
+            int built = GLES20.glCreateProgram();
+            GLES20.glAttachShader(built, vs);
+            GLES20.glAttachShader(built, fs);
+            GLES20.glLinkProgram(built);
+            GLES20.glDeleteShader(vs);
+            GLES20.glDeleteShader(fs);
+            int[] status = new int[1];
+            GLES20.glGetProgramiv(built, GLES20.GL_LINK_STATUS, status, 0);
+            if (status[0] == 0) {
+                GLES20.glDeleteProgram(built);
+                return false;
+            }
+            previewProgram = built;
+            previewACornerLoc = GLES20.glGetAttribLocation(built, "aCorner");
+            previewURectLoc = GLES20.glGetUniformLocation(built, "uRect");
+            previewUTexLoc = GLES20.glGetUniformLocation(built, "uTexture");
+            return true;
+        } catch (Throwable t) {
+            // 预览这条链坏掉只是预览不出来，不能把 GL 线程带崩
+            return false;
+        }
+    }
+
     private int upload(Bitmap bmp) {
+        int tex = uploadTexture(bmp);
+        if (tex != 0) {
+            WallSwitchService.perfUploads.incrementAndGet();
+        }
+        return tex;
+    }
+
+    /** 不计入 perfUploads：那个数要≈切换次数才有诊断意义，预览上传不算。 */
+    private int uploadTexture(Bitmap bmp) {
         // 显式回到单元 0：实况那条路会把当前单元切到 1，绑定是**按单元**的，
         // 不切回来就会把静态纹理建到单元 1 上，而 drawStatic 只认单元 0
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
@@ -661,7 +841,6 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
             deleteTex(tex);
             return 0;
         }
-        WallSwitchService.perfUploads.incrementAndGet();
         return tex;
     }
 

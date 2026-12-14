@@ -1,6 +1,9 @@
 package io.github.sdnasdas.wallswitch;
 
+import android.app.KeyguardManager;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Rect;
@@ -8,6 +11,8 @@ import android.graphics.RectF;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Process;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
@@ -18,6 +23,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.lifecycle.Lifecycle;
 
 
 import java.io.File;
@@ -47,7 +53,7 @@ import java.util.concurrent.CountDownLatch;
  *       「裁上加裁」从这一刻结束，微调是在原生像素上重导而不是在旧成品图上再裁一刀。</li>
  * </ul>
  */
-public class EditActivity extends AppCompatActivity {
+public class EditActivity extends AppCompatActivity implements HomePreview.Host {
 
     // 收件箱 id 的 Intent extra key（导入模式）
     public static final String EXTRA_INBOX_ID = "inbox_id";
@@ -97,6 +103,11 @@ public class EditActivity extends AppCompatActivity {
     private boolean loading = true;
     // 仅主线程读写：每次解码与销毁都推进代次，旧源结果不得覆盖当前取景。
     private int decodeGeneration;
+    private RectF previewEntryFrame;
+    private float[] pendingEditorFrame;
+    private boolean previewWasStarted;
+    private boolean previewEntryOverlayVisible;
+    private ActivityResultLauncher<Intent> overlayPermissionLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -104,6 +115,13 @@ public class EditActivity extends AppCompatActivity {
         setContentView(R.layout.activity_edit);
         overlay = findViewById(R.id.launcher_overlay);
         cropView = findViewById(R.id.crop_view);
+        Bundle editorState = getLastCustomNonConfigurationInstance() instanceof Bundle
+                ? (Bundle) getLastCustomNonConfigurationInstance() : savedInstanceState;
+        if (editorState != null) {
+            pendingEditorFrame = editorState.getFloatArray("edit_frame");
+            overlay.setVisibility(editorState.getBoolean("edit_overlay_visible") ? View.VISIBLE : View.GONE);
+        }
+        cropView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> applyEditorFrame());
         btnConfirm = findViewById(R.id.btn_confirm);
         shotLauncher = registerForActivityResult(
                 new ActivityResultContracts.PickVisualMedia(), this::onShotPicked);
@@ -121,6 +139,10 @@ public class EditActivity extends AppCompatActivity {
         // 裁剪区本身保持满屏，取景框比例才等于壁纸上屏区域（否则预览与实况不一致）
         InsetsHelper.apply(this, R.id.edit_controls);
         setupLauncherPreview();
+        overlayPermissionLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(), result ->
+                        startHomePreview(Settings.canDrawOverlays(this)));
+        findViewById(R.id.btn_home_preview).setOnClickListener(v -> requestHomePreview());
         // 已设过全局底图就直接加载好，单击即可叠加，不用再选图
         loadSavedOverlayAsync();
         maxDim = WallpaperStore.maxWallpaperDim(this);
@@ -273,6 +295,7 @@ public class EditActivity extends AppCompatActivity {
                 originalHeight = height;
                 cropView.setBitmap(decoded);
                 applyPendingRestore();
+                applyEditorFrame();
                 setLoading(false);
             });
         }, "crop-decode").start();
@@ -411,7 +434,7 @@ public class EditActivity extends AppCompatActivity {
             btnConfirm.setEnabled(enabled);
         }
         for (int id : new int[]{R.id.btn_full_format, R.id.btn_reset_crop,
-                R.id.btn_launcher_preview, R.id.btn_link_original}) {
+                R.id.btn_launcher_preview, R.id.btn_home_preview, R.id.btn_link_original}) {
             View control = findViewById(id);
             if (control != null) {
                 control.setEnabled(enabled);
@@ -705,6 +728,9 @@ public class EditActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         ++decodeGeneration;
+        if (HomePreview.isOwnedBy(this)) {
+            HomePreview.stop();
+        }
         // 预览那张大位图没人再画了，主动还掉（正常路径下它只是随 Activity 一起变垃圾，等 GC）
         if (cropView != null) {
             cropView.releaseBitmap();
@@ -754,6 +780,195 @@ public class EditActivity extends AppCompatActivity {
         PickVisualMediaRequest.Builder builder = new PickVisualMediaRequest.Builder();
         builder.setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE);
         shotLauncher.launch(builder.build());
+    }
+
+    private void requestHomePreview() {
+        if (loading || confirmRunning) {
+            return;
+        }
+        if (!WallSwitchService.isActive(this)) {
+            new AppAlertDialogBuilder(this)
+                    .setTitle(R.string.home_preview_title)
+                    .setMessage(R.string.home_preview_inactive)
+                    .setPositiveButton(R.string.home_preview_screenshot,
+                            (dialog, which) -> toggleLauncherPreview())
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+            return;
+        }
+        if (Settings.canDrawOverlays(this)) {
+            startHomePreview(true);
+            return;
+        }
+        new AppAlertDialogBuilder(this)
+                .setTitle(R.string.home_preview_permission_title)
+                .setMessage(R.string.home_preview_permission_message)
+                .setPositiveButton(R.string.home_preview_authorize, (dialog, which) -> {
+                    try {
+                        overlayPermissionLauncher.launch(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (ActivityNotFoundException e) {
+                        startHomePreview(false);
+                    }
+                })
+                .setNeutralButton(R.string.home_preview_watch_only,
+                        (dialog, which) -> startHomePreview(false))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void startHomePreview(boolean withRemote) {
+        if (loading || confirmRunning || isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (!WallSwitchService.isActive(this)) {
+            Toast.makeText(this, R.string.home_preview_inactive, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final File file = sourceFile;
+        final int generation = ++decodeGeneration;
+        setLoading(true);
+        new Thread(() -> {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+            Bitmap decoded = null;
+            try {
+                decoded = WallpaperStore.decodeCropSource(getApplicationContext(), file);
+            } catch (Exception | OutOfMemoryError ignored) {
+            }
+            final Bitmap preview = decoded;
+            runOnUiThread(() -> {
+                if (generation != decodeGeneration || file != sourceFile
+                        || isFinishing() || isDestroyed()) {
+                    if (preview != null) {
+                        preview.recycle();
+                    }
+                    return;
+                }
+                setLoading(false);
+                if (!getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)
+                        || !getSystemService(PowerManager.class).isInteractive()
+                        || getSystemService(KeyguardManager.class).isKeyguardLocked()) {
+                    if (preview != null) {
+                        preview.recycle();
+                    }
+                    return;
+                }
+                float[] frame = cropView.normalizedSourceRect();
+                if (preview == null || frame == null) {
+                    if (preview != null) {
+                        preview.recycle();
+                    }
+                    Toast.makeText(this, R.string.home_preview_failed, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                previewEntryFrame = new RectF();
+                cropView.getVisibleSourceRect(previewEntryFrame);
+                previewEntryOverlayVisible = overlay.getVisibility() == View.VISIBLE;
+                previewWasStarted = true;
+                overlay.setVisibility(View.GONE);
+                syncPreviewButton();
+                HomePreview.start(this, this, preview, frame, withRemote, editorReturnIntent());
+                if (!withRemote) {
+                    Toast.makeText(this, R.string.home_preview_watch_hint, Toast.LENGTH_LONG).show();
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME));
+                } catch (ActivityNotFoundException e) {
+                    HomePreview.stop();
+                    restorePreviewOverlay();
+                    Toast.makeText(this, R.string.home_preview_failed, Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "home-preview-decode").start();
+    }
+
+    private Intent editorReturnIntent() {
+        return new Intent(this, EditActivity.class).putExtras(getIntent())
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
+
+    @Override
+    public void panBy(float dx, float dy) {
+        if (HomePreview.isOwnedBy(this)) {
+            cropView.panBy(dx, dy);
+            HomePreview.update(cropView.normalizedSourceRect());
+        }
+    }
+
+    @Override
+    public void zoomBy(float factor) {
+        if (HomePreview.isOwnedBy(this)) {
+            cropView.zoomBy(factor);
+            HomePreview.update(cropView.normalizedSourceRect());
+        }
+    }
+
+    @Override
+    public void restoreEntryFrame() {
+        if (HomePreview.isOwnedBy(this) && previewEntryFrame != null) {
+            cropView.restoreSourceRect(previewEntryFrame);
+        }
+    }
+
+    @Override
+    public void returnToEditor() {
+        if (!HomePreview.isOwnedBy(this)) {
+            return;
+        }
+        HomePreview.stop();
+        if (!isFinishing() && !isDestroyed()) {
+            startActivity(editorReturnIntent());
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (HomePreview.isOwnedBy(this)) {
+            HomePreview.stop();
+        }
+        restorePreviewOverlay();
+    }
+
+    private void restorePreviewOverlay() {
+        if (previewWasStarted) {
+            overlay.setVisibility(previewEntryOverlayVisible ? View.VISIBLE : View.GONE);
+            previewWasStarted = false;
+            syncPreviewButton();
+        }
+    }
+
+    private void applyEditorFrame() {
+        if (pendingEditorFrame == null || cropView.getWidth() == 0 || cropView.getHeight() == 0
+                || cropView.getSourceWidth() == 0 || cropView.getSourceHeight() == 0) {
+            return;
+        }
+        float[] frame = pendingEditorFrame;
+        pendingEditorFrame = null;
+        int w = cropView.getSourceWidth();
+        int h = cropView.getSourceHeight();
+        cropView.restoreSourceRect(new RectF(frame[0] * w, frame[1] * h, frame[2] * w, frame[3] * h));
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        saveEditorState(outState);
+    }
+
+    @Override
+    public Object onRetainCustomNonConfigurationInstance() {
+        // 遥控器在 Activity 停止后仍可调取景，旋转时不能只用之前 onStop 存的旧框。
+        Bundle state = new Bundle();
+        saveEditorState(state);
+        return state;
+    }
+
+    private void saveEditorState(Bundle state) {
+        float[] frame = cropView.normalizedSourceRect();
+        state.putFloatArray("edit_frame", frame != null ? frame : pendingEditorFrame);
+        state.putBoolean("edit_overlay_visible", previewWasStarted ? previewEntryOverlayVisible
+                : overlay.getVisibility() == View.VISIBLE);
     }
 
     /** 读取全局底图（解码可能几十毫秒，放后台线程）。 */

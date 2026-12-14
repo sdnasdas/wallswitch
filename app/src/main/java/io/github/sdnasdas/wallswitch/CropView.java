@@ -275,6 +275,37 @@ public class CropView extends View {
         }
     }
 
+    void panBy(float dx, float dy) {
+        ensureMatrixReady();
+        if (!matrixReady) {
+            return;
+        }
+        matrix.postTranslate(dx, dy);
+        clampTranslate();
+        invalidate();
+    }
+
+    void zoomBy(float factor) {
+        ensureMatrixReady();
+        if (!matrixReady) {
+            return;
+        }
+        float current = getCurrentScale();
+        float target = Math.max(minScale, Math.min(maxScale, current * factor));
+        matrix.postScale(target / current, target / current, getWidth() / 2f, getHeight() / 2f);
+        clampTranslate();
+        invalidate();
+    }
+
+    float[] normalizedSourceRect() {
+        RectF visible = new RectF();
+        if (!getVisibleSourceRect(visible)) {
+            return null;
+        }
+        return new float[]{visible.left / getSourceWidth(), visible.top / getSourceHeight(),
+                visible.right / getSourceWidth(), visible.bottom / getSourceHeight()};
+    }
+
     /** 当前缩放比例（无旋转，取 MSCALE_X）。 */
     private float getCurrentScale() {
         float[] values = new float[9];
