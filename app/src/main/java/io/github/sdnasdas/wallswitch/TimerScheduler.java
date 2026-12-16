@@ -42,6 +42,11 @@ public class TimerScheduler {
     private static final String KEY_SPEC_PREFIX = "slot_spec_";
     // 每范围「倒计时被按住的那一刻」（毫秒）：暂停时记下，恢复时据此算出这一轮还剩多少
     private static final String KEY_PAUSED_AT_PREFIX = "paused_at_";
+    // 「每日一切」每范围「今天这一张已经换过」的日期（yyyyMMdd）：当天自动/手动切过就不再重复，
+    // 次日日期一变自然恢复（去重与「当天手动换过图不被覆盖」靠同一本账）
+    private static final String KEY_DAILY_DATE_PREFIX = "last_daily_date_";
+    // 「每日一切」的周期任务按 24 小时一格排，首次醒点由 dailyTime 算出的延迟对齐
+    private static final int DAILY_PERIOD_SECONDS = 24 * 60 * 60;
     // Worker 的防重复窗口：同一轮被两条路径（补切 / 重排后立刻醒）连着唤起时，只认第一次
     private static final long REPEAT_GUARD_MILLIS = 60 * 1000L;
     // 上次执行结果：成功
@@ -88,10 +93,41 @@ public class TimerScheduler {
                 .putBoolean(KEY_TICKING, ticking).apply();
     }
 
-    /** 该范围的定时间隔（秒）：取系统下限（15 分钟）与槽位设置的较大值。 */
+    /** 该范围的定时间隔（秒）：取系统下限（15 分钟）与槽位设置的较大值。
+     *  「每日一切」这一档不按间隔走，周期格子按 24 小时一格排（首次醒点另行对齐到 dailyTime）。 */
     private static int intervalSeconds(Context ctx, boolean forHome) {
+        if (LibraryStore.scopeDaily(ctx, forHome)) {
+            return DAILY_PERIOD_SECONDS;
+        }
         return Math.max(LibraryStore.MIN_INTERVAL_SECONDS,
                 LibraryStore.scopeIntervalSeconds(ctx, forHome));
+    }
+
+    /** 该范围下一次「每日一切」的时刻（毫秒）：今天的 dailyTime 已过就算明天那一刻。 */
+    private static long nextDailyMillis(Context ctx, boolean forHome, long now) {
+        return nextDailyMillis(LibraryStore.scopeDailyMinute(ctx, forHome), now);
+    }
+
+    /** {@link #nextDailyMillis(Context, boolean, long)} 的纯算术版（单测与锁屏跟随判断都走它）。 */
+    static long nextDailyMillis(int minuteOfDay, long now) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(now);
+        cal.set(java.util.Calendar.HOUR_OF_DAY, minuteOfDay / 60);
+        cal.set(java.util.Calendar.MINUTE, minuteOfDay % 60);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        long today = cal.getTimeInMillis();
+        if (today <= now) {
+            cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+            return cal.getTimeInMillis();
+        }
+        return today;
+    }
+
+    /** 本地日期键（yyyyMMdd）：「每日一切」的当日去重口径。 */
+    static String dayKey(long millis) {
+        return new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                .format(new java.util.Date(millis));
     }
 
     /** 为指定范围安排（或取消）定时切换，并用 WorkManager 的真实调度时间校准倒计时。 */
@@ -135,7 +171,10 @@ public class TimerScheduler {
             return;
         }
         int seconds = intervalSeconds(ctx, forHome);
-        String spec = libId + "|" + seconds;
+        // 指纹带上「每日一切」的档位与时刻：改时间、切档都算变了，要重新对齐首次醒点
+        boolean daily = LibraryStore.scopeDaily(ctx, forHome);
+        String spec = libId + "|" + seconds + (daily
+                ? "|daily:" + LibraryStore.scopeDailyMinute(ctx, forHome) : "|every");
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         ExistingPeriodicWorkPolicy policy;
         if (force) {
@@ -152,10 +191,15 @@ public class TimerScheduler {
             // 周期任务的**第一次**（periodCount==0，即刚排定/刚 REPLACE 之后）算的是
             // lastEnqueueTime + initialDelay，而不是 + 间隔 —— 不设它就等于 0，任务会立刻醒一次。
             // 不设 flex（三参构造器里 flex 恒等于 interval，flex 分支不生效），所以第二次起都是准点 + 间隔。
+            // 「每日一切」这一档把首次醒点对齐到下一个 dailyTime（其余轮次由每次跑完的 REPLACE 重新对齐，
+            // 所以 24 小时一格也不会漂）。
+            long delay = firstDelayMillis > 0 ? firstDelayMillis
+                    : daily ? Math.max(0L, nextDailyMillis(ctx, forHome,
+                            System.currentTimeMillis()) - System.currentTimeMillis())
+                    : seconds * 1000L;
             PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(
                     SwitchWorker.class, seconds, TimeUnit.SECONDS)
-                    .setInitialDelay(firstDelayMillis > 0 ? firstDelayMillis : seconds * 1000L,
-                            TimeUnit.MILLISECONDS)
+                    .setInitialDelay(delay, TimeUnit.MILLISECONDS)
                     .setInputData(data)
                     .build();
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
@@ -176,6 +220,8 @@ public class TimerScheduler {
      * 格子早醒几步会被它挡掉、晚醒则照切 —— 宁可晚，绝不早。
      */
     public static void restartScope(Context ctx, boolean forHome) {
+        // 手动换过一张 = 「每日一切」这一档今天已经换过了：当天不再被自动覆盖，次日日期一变自然恢复
+        markDailyApplied(ctx, forHome);
         restartScope(ctx, forHome, ctx.getString(R.string.log_tag_manual));
     }
 
@@ -200,7 +246,10 @@ public class TimerScheduler {
         // 事件档（回桌面 / 灭屏）没有「下一轮定时」：手动切一张只把 last_run 推到此刻，不排格子、不承诺下次
         boolean returnMode = LibraryStore.isEventTrigger(ctx, forHome);
         long now = System.currentTimeMillis();
-        long next = (paused || returnMode) ? -1L : now + intervalSeconds(ctx, forHome) * 1000L;
+        boolean daily = LibraryStore.scopeDaily(ctx, forHome);
+        long next = (paused || returnMode) ? -1L
+                : daily ? nextDailyMillis(ctx, forHome, now)
+                : now + intervalSeconds(ctx, forHome) * 1000L;
         SharedPreferences.Editor editor = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().putLong(KEY_LAST_RUN_PREFIX + suffix(forHome), now);
         if (paused || returnMode) {
@@ -296,8 +345,10 @@ public class TimerScheduler {
         }
         long now = System.currentTimeMillis();
         long intervalMillis = intervalSeconds(ctx, forHome) * 1000L;
-        // 事件档没有倒计时可接；槽位没库时交给 restartScope（它返回 -1，不排程）
+        // 事件档没有倒计时可接；「每日一切」也不接半截（它的下一次是固定时刻，不是「剩下多少」）；
+        // 槽位没库时交给 restartScope（它返回 -1，不排程）
         long[] window = LibraryStore.isEventTrigger(ctx, forHome)
+                || LibraryStore.scopeDaily(ctx, forHome)
                 || LibraryStore.slotLibId(ctx, forHome) == null
                 ? null : resumeWindow(now, intervalMillis, lastRunMillis, frozenAtMillis);
         long since = now;
@@ -441,12 +492,19 @@ public class TimerScheduler {
         // 但仍按间隔推进记账，免得每个周期都白跑一次、状态行还停在上次的旧结果
         if (!TakeoverManager.isEnabled(ctx)) {
             long idle = System.currentTimeMillis();
-            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            boolean dailyIdle = LibraryStore.scopeDaily(ctx, forHome);
+            SharedPreferences.Editor idleEditor =
+                    ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                     .putLong(KEY_LAST_RUN_PREFIX + suffix(forHome), idle)
                     .putString(KEY_LAST_RESULT_PREFIX + suffix(forHome), "takeover_off")
                     .putLong(KEY_NEXT_TRIGGER_PREFIX + suffix(forHome),
-                            idle + intervalSeconds(ctx, forHome) * 1000L)
-                    .apply();
+                            dailyIdle ? nextDailyMillis(ctx, forHome, idle)
+                                    : idle + intervalSeconds(ctx, forHome) * 1000L);
+            if (dailyIdle) {
+                // 每日档这一顿也算「今天换过了」：否则每次回到应用都会再补一次（接管关着时白记一轮）
+                idleEditor.putString(KEY_DAILY_DATE_PREFIX + suffix(forHome), dayKey(idle));
+            }
+            idleEditor.apply();
             return false;
         }
         // 桌面：引擎未激活时不做任何事 —— 桌面静态兜底已按需求删除。
@@ -473,13 +531,21 @@ public class TimerScheduler {
         } else if (nightSkipped) {
             SwitchLog.recordNightSkipped(ctx, forHome);
         }
-        // 无论成败都把下次触发时间前移到 当前+间隔：成功即进入下一轮，失败也避免每次刷新都重试
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        // 无论成败都把下次触发时间前移：按间隔是「当前+间隔」，每日档是「下一个 dailyTime」；
+        // 成功即进入下一轮，失败也避免每次刷新都重试
+        boolean daily = LibraryStore.scopeDaily(ctx, forHome);
+        SharedPreferences.Editor editor = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
                 .putLong(KEY_LAST_RUN_PREFIX + suffix(forHome), now)
                 .putString(KEY_LAST_RESULT_PREFIX + suffix(forHome), result == null ? "failed" : result)
                 .putLong(KEY_NEXT_TRIGGER_PREFIX + suffix(forHome),
-                        now + intervalSeconds(ctx, forHome) * 1000L)
-                .apply();
+                        daily ? nextDailyMillis(ctx, forHome, now)
+                                : now + intervalSeconds(ctx, forHome) * 1000L);
+        if (daily) {
+            // 今天这一顿已经处理过（成功、失败、引擎没开都算）：补切闸门靠它去重，别在一天里反复重试
+            editor.putString(KEY_DAILY_DATE_PREFIX + suffix(forHome), dayKey(now));
+        }
+        editor.apply();
         WidgetProvider.updateWidget(ctx);
         StatusNotifier.update(ctx);
         // 这一轮真的上屏了一张 = 从现在重新起算：把周期格子的起算时刻也挪到此刻，
@@ -503,13 +569,55 @@ public class TimerScheduler {
      * 补切专用闸门：系统那一格没跑成（Doze 延后、ROM 冻结后台）时，在设备活跃的时机判断
      * 「距上一次真的上屏够不够一整轮」，够才补一张 —— 否则每次打开应用都会多切一张。
      * 不拿 next_trigger 当判据：那只是显示用的估算值，格子按它自己的节奏醒。
+     *
+     * <p>「每日一切」这一档换一套闸门：今天的 dailyTime 已经过了、而今天还没换过（自动与手动共用
+     * {@link #KEY_DAILY_DATE_PREFIX} 这本账）才补 —— 所以当天手动换过图不会被当天自动覆盖，
+     * 次日日期一变又恢复。
      */
     private static boolean isDue(Context ctx, boolean forHome) {
+        if (LibraryStore.scopeDaily(ctx, forHome)) {
+            return isDailyDue(ctx, forHome);
+        }
         long last = lastRun(ctx, forHome);
         if (last == 0) {
             return true;    // 这一面从没切过：第一次不必等满一轮
         }
         return System.currentTimeMillis() - last >= intervalSeconds(ctx, forHome) * 1000L;
+    }
+
+    /** 「每日一切」的补切闸门：今天的时刻过了 + 今天还没换过。 */
+    private static boolean isDailyDue(Context ctx, boolean forHome) {
+        long now = System.currentTimeMillis();
+        int minute = LibraryStore.scopeDailyMinute(ctx, forHome);
+        // 今天的 dailyTime 还没到：不补（到点由 WorkManager 那一格换）
+        if (now < todayDailyMillis(minute, now)) {
+            return false;
+        }
+        String applied = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_DAILY_DATE_PREFIX + suffix(forHome), null);
+        return !dayKey(now).equals(applied);
+    }
+
+    /** 今天那一刻（可能已过）。 */
+    private static long todayDailyMillis(int minuteOfDay, long now) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(now);
+        cal.set(java.util.Calendar.HOUR_OF_DAY, minuteOfDay / 60);
+        cal.set(java.util.Calendar.MINUTE, minuteOfDay % 60);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        return cal.getTimeInMillis();
+    }
+
+    /** 记下「每日一切」这一面今天已经换过（非每日档什么也不做）。 */
+    static void markDailyApplied(Context ctx, boolean forHome) {
+        if (!LibraryStore.scopeDaily(ctx, forHome)) {
+            return;
+        }
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(KEY_DAILY_DATE_PREFIX + suffix(forHome),
+                        dayKey(System.currentTimeMillis()))
+                .apply();
     }
 
     /**
@@ -542,6 +650,30 @@ public class TimerScheduler {
                 continue;
             }
             if (LibraryStore.slotLibId(ctx, forHome) != null && isDue(ctx, forHome)) {
+                did |= runNow(ctx, forHome);
+            }
+        }
+        return did;
+    }
+
+    /**
+     * 只补「每日一切」这一档（亮屏回到桌面这个时机走它）：让每日那顿在深睡/ROM 冻结错过后也能补上，
+     * 同时不再把按间隔的那一面也顺手补一张（那一档的补切仍走 {@link #catchUp} 那几个既有入口）。
+     * 必须在后台线程调用；返回是否补切了。
+     */
+    public static boolean catchUpDaily(Context ctx) {
+        if (!isTimerEnabled(ctx)) {
+            return false;
+        }
+        boolean did = false;
+        for (boolean forHome : new boolean[]{true, false}) {
+            if (!LibraryStore.scopeDaily(ctx, forHome)) {
+                continue;
+            }
+            if (!forHome && Switcher.lockFollowsHome(ctx)) {
+                continue;
+            }
+            if (LibraryStore.slotLibId(ctx, forHome) != null && isDailyDue(ctx, forHome)) {
                 did |= runNow(ctx, forHome);
             }
         }

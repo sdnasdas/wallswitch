@@ -332,11 +332,22 @@ public final class SwitchLog {
             if (file.exists() && file.length() > 0) {
                 sb.append('\n');
             }
-            sb.append(ctx.getString(R.string.log_block_header, version,
-                    ctx.getString(forHome ? R.string.scope_home : R.string.scope_lock),
-                    Math.max(1, LibraryStore.scopeIntervalSeconds(ctx, forHome) / 60),
-                    ctx.getString(LibraryStore.MODE_RANDOM.equals(LibraryStore.scopeMode(ctx, forHome))
-                            ? R.string.mode_random : R.string.mode_order))).append('\n');
+            String modeText = ctx.getString(
+                    LibraryStore.MODE_RANDOM.equals(LibraryStore.scopeMode(ctx, forHome))
+                            ? R.string.mode_random : R.string.mode_order);
+            if (LibraryStore.scopeDaily(ctx, forHome)) {
+                // 「每日一切」：段头写每天几点，而不是 1440 分钟这种没意义的「间隔」
+                int minute = LibraryStore.scopeDailyMinute(ctx, forHome);
+                sb.append(ctx.getString(R.string.log_block_header_daily, version,
+                        ctx.getString(forHome ? R.string.scope_home : R.string.scope_lock),
+                        String.format(Locale.getDefault(), "%02d:%02d", minute / 60, minute % 60),
+                        modeText)).append('\n');
+            } else {
+                sb.append(ctx.getString(R.string.log_block_header, version,
+                        ctx.getString(forHome ? R.string.scope_home : R.string.scope_lock),
+                        Math.max(1, LibraryStore.scopeIntervalSeconds(ctx, forHome) / 60),
+                        modeText)).append('\n');
+            }
             sb.append('\n').append(dateOf(now)).append('\n');
         } else if (lastTime <= 0L || !sameDay(lastTime, now)) {
             sb.append('\n').append(dateOf(now)).append('\n');

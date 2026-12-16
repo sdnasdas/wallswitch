@@ -774,6 +774,8 @@ public class WallSwitchService extends GLWallpaperService {
                 // 边界在这里补换（当前时段尚未执行才动；执行后手动换库不会被覆盖）
                 if (!isPreview()) {
                     DRAW_EXECUTOR.execute(() -> LibScheduler.catchUp(WallSwitchService.this));
+                    // 「每日一切」同样要补：灭屏/深睡期间错过的那一顿在这一刻补上（当天已换过就不再动）
+                    DRAW_EXECUTOR.execute(() -> TimerScheduler.catchUpDaily(WallSwitchService.this));
                 }
             } else {
                 // 不可见 = 人不在桌面（进 App / 灭屏）。实况必须立刻停：

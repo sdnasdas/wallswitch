@@ -361,7 +361,8 @@ public class StatusNotifier {
                 keyPending(ctx, busy, REQ_PIN, NotifActionReceiver.ACTION_PIN));
     }
 
-    /** 「库名 · 模式 · 每 X」一行（作用面不再写在这里——它已经是第二行那颗角标）；事件档写触发方式。 */
+    /** 「库名 · 模式 · 每 X」一行（作用面不再写在这里——它已经是第二行那颗角标）；事件档写触发方式，
+     *  「每日一切」写每天几点（那一档没有间隔可写）。 */
     private static String summaryLine(Context ctx, boolean forHome, LibraryStore.Library lib) {
         boolean random = LibraryStore.MODE_RANDOM.equals(LibraryStore.scopeMode(ctx, forHome));
         String head = (lib.name == null ? "" : lib.name)
@@ -369,6 +370,11 @@ public class StatusNotifier {
         if (LibraryStore.isEventTrigger(ctx, forHome)) {
             return head + " · " + ctx.getString(
                     LibraryStore.triggerLabelRes(LibraryStore.scopeTriggerMode(ctx, forHome)));
+        }
+        if (LibraryStore.scopeDaily(ctx, forHome)) {
+            int minute = LibraryStore.scopeDailyMinute(ctx, forHome);
+            return head + " · " + ctx.getString(R.string.schedule_daily_value,
+                    String.format(java.util.Locale.getDefault(), "%02d:%02d", minute / 60, minute % 60));
         }
         return head + " · " + ctx.getString(R.string.slot_every_prefix)
                 + intervalText(LibraryStore.scopeIntervalSeconds(ctx, forHome));

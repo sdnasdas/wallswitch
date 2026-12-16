@@ -259,6 +259,11 @@
 
     <!-- v2.1 排版重设计：库设置卡行标签 -->
     <string name="lib_interval_label">切换间隔</string>
+    <!-- 定时档的两种排法：按间隔 / 每天固定一个时刻（「每日一切」）。时刻沿用时分滚轮（15 分钟粒度） -->
+    <string name="schedule_mode_interval">按间隔切换</string>
+    <string name="schedule_mode_daily">每日一切</string>
+    <string name="schedule_daily_title">每日切换时刻</string>
+    <string name="schedule_daily_value">每日 %1$s</string>
 
     <!-- v3.0 底部双 Tab：壁纸列表独立成页，设置收进第二页 -->
     <string name="tab_wallpapers">壁纸</string>
@@ -417,6 +422,8 @@
     <!-- 切换日志：桌面/锁屏各一份文件（files/switch_log_home.txt / switch_log_lock.txt），各记各的账。
          段头讲清版本·范围·设置·模式，正文一条一行；带缩进的串要整体加引号，否则 aapt 会吃掉行首空格 -->
     <string name="log_block_header">=== %1$s · %2$s · 每 %3$d 分钟 · %4$s ===</string>
+    <!-- 「每日一切」那一档的段头：没有「每 N 分钟」，改写成每天几点 -->
+    <string name="log_block_header_daily">=== %1$s · %2$s · 每日 %3$s · %4$s ===</string>
     <string name="log_entry_line">"  %1$s  %2$s%3$s"</string>
     <string name="log_config_line">"  %1$s  —— %2$s ——"</string>
     <!-- 记录行只带库名（标题功能已下线）：点行看缩略图按行尾隐藏 id 反查，与名字无关 -->

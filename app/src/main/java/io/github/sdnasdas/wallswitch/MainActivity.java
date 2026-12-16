@@ -2325,6 +2325,9 @@ public class MainActivity extends AppCompatActivity {
         final String[] mode = {LibraryStore.scopeMode(this, forHome)};
         final String[] trigger = {LibraryStore.scopeTriggerMode(this, forHome)};
         final int[] interval = {LibraryStore.scopeIntervalSeconds(this, forHome)};
+        // 定时档的另一种排法：每日固定时刻（daily = true 时间隔那格不参与调度，草稿里只保留数值不显示）
+        final boolean[] daily = {LibraryStore.scopeDaily(this, forHome)};
+        final int[] dailyMinute = {LibraryStore.scopeDailyMinute(this, forHome)};
         final int[] minGap = {Switcher.eventMinGapMinutes(this, forHome)};
         final boolean[] paused = {LibraryStore.slotPaused(this, forHome)};
         final boolean[] copiedHome = {false};
@@ -2335,9 +2338,11 @@ public class MainActivity extends AppCompatActivity {
             ((TextView) content.findViewById(R.id.tv_time_lib_value)).setText(timeLibSummary(rules));
             boolean event = !LibraryStore.TRIGGER_TIMER.equals(trigger[0]);
             ((TextView) content.findViewById(R.id.tv_interval_label))
-                    .setText(event ? R.string.min_gap_label : R.string.lib_interval_label);
+                    .setText(event ? R.string.min_gap_label
+                            : daily[0] ? R.string.schedule_daily_title : R.string.lib_interval_label);
             ((TextView) content.findViewById(R.id.tv_interval))
-                    .setText(draftIntervalText(mode[0], trigger[0], interval[0], minGap[0]));
+                    .setText(draftIntervalText(mode[0], trigger[0], daily[0], dailyMinute[0],
+                            interval[0], minGap[0]));
             TextView hint = content.findViewById(R.id.tv_trigger_hint);
             hint.setVisibility(event ? View.VISIBLE : View.GONE);
             hint.setText(forHome ? R.string.trigger_hint_return : R.string.trigger_hint_screen_off);
@@ -2364,6 +2369,8 @@ public class MainActivity extends AppCompatActivity {
             trigger[0] = LibraryStore.TRIGGER_TIMER.equals(homeTrigger)
                     ? LibraryStore.TRIGGER_TIMER : LibraryStore.eventTrigger(false);
             interval[0] = LibraryStore.scopeIntervalSeconds(this, true);
+            daily[0] = LibraryStore.scopeDaily(this, true);
+            dailyMinute[0] = LibraryStore.scopeDailyMinute(this, true);
             minGap[0] = Switcher.eventMinGapMinutes(this, true);
             paused[0] = LibraryStore.slotPaused(this, true);
             rules.clear();
@@ -2383,6 +2390,8 @@ public class MainActivity extends AppCompatActivity {
             mode[0] = LibraryStore.scopeMode(this, false);
             trigger[0] = LibraryStore.scopeTriggerMode(this, false);
             interval[0] = LibraryStore.scopeIntervalSeconds(this, false);
+            daily[0] = LibraryStore.scopeDaily(this, false);
+            dailyMinute[0] = LibraryStore.scopeDailyMinute(this, false);
             minGap[0] = Switcher.eventMinGapMinutes(this, false);
             paused[0] = LibraryStore.slotPaused(this, false);
             rules.clear();
@@ -2433,11 +2442,22 @@ public class MainActivity extends AppCompatActivity {
             bindRows.run();
         });
         content.findViewById(R.id.row_interval).setOnClickListener(v -> {
-            // 同一行两用：定时档调「切换间隔」，事件档调「最小间隔」
+            // 同一行两用：定时档调「切换间隔 / 每日一切」，事件档调「最小间隔」
             if (LibraryStore.TRIGGER_TIMER.equals(trigger[0])) {
-                showIntervalPicker(forHome, interval[0], seconds -> {
-                    interval[0] = seconds;
-                    bindRows.run();
+                showScheduleModeChoice(daily[0], choiceDaily -> {
+                    if (choiceDaily) {
+                        showDailyPicker(dailyMinute[0], minute -> {
+                            daily[0] = true;
+                            dailyMinute[0] = minute;
+                            bindRows.run();
+                        });
+                    } else {
+                        showIntervalPicker(forHome, interval[0], seconds -> {
+                            daily[0] = false;
+                            interval[0] = seconds;
+                            bindRows.run();
+                        });
+                    }
                 });
             } else {
                 showMinGapPicker(forHome, minGap[0], minutes -> {
@@ -2461,6 +2481,7 @@ public class MainActivity extends AppCompatActivity {
             LibraryStore.setScopeMode(this, forHome, mode[0]);
             if (LibraryStore.TRIGGER_TIMER.equals(trigger[0])) {
                 LibraryStore.setScopeInterval(this, forHome, interval[0]);
+                LibraryStore.setScopeDaily(this, forHome, daily[0], dailyMinute[0]);
             } else {
                 Switcher.setEventMinGapMinutes(this, forHome, minGap[0]);
             }
@@ -2488,7 +2509,7 @@ public class MainActivity extends AppCompatActivity {
         });
         sheet.setOnDismissListener(d -> {
             if (!saved[0] && (copiedHome[0] || slotDraftDirty(forHome, libId[0], mode[0], trigger[0],
-                    interval[0], minGap[0], rules))) {
+                    daily[0], dailyMinute[0], interval[0], minGap[0], rules))) {
                 new AppAlertDialogBuilder(this)
                         .setTitle(R.string.slot_unsaved_title)
                         .setMessage(R.string.slot_unsaved_msg)
@@ -2523,10 +2544,13 @@ public class MainActivity extends AppCompatActivity {
 
     /** 草稿与已落库的配置是否不一致（改回原值不算动过）。 */
     private boolean slotDraftDirty(boolean forHome, String libId, String mode, String trigger,
-            int interval, int minGap, List<LibScheduleStore.Rule> rules) {
+            boolean daily, int dailyMinute, int interval, int minGap,
+            List<LibScheduleStore.Rule> rules) {
         return !Objects.equals(libId, LibraryStore.slotLibId(this, forHome))
                 || !mode.equals(LibraryStore.scopeMode(this, forHome))
                 || !trigger.equals(LibraryStore.scopeTriggerMode(this, forHome))
+                || daily != LibraryStore.scopeDaily(this, forHome)
+                || dailyMinute != LibraryStore.scopeDailyMinute(this, forHome)
                 || interval != LibraryStore.scopeIntervalSeconds(this, forHome)
                 || minGap != Switcher.eventMinGapMinutes(this, forHome)
                 || !sameRules(rules, LibScheduleStore.load(this, forHome));
@@ -2547,14 +2571,18 @@ public class MainActivity extends AppCompatActivity {
         return true;
     }
 
-    /** 草稿态那一行的值：定时档 = 模式 · 每 X，事件档 = 最小间隔。 */
-    private String draftIntervalText(String mode, String trigger, int intervalSeconds, int minGap) {
+    /** 草稿态那一行的值：定时档 = 模式 · 每 X（或 模式 · 每日 HH:mm），事件档 = 最小间隔。 */
+    private String draftIntervalText(String mode, String trigger, boolean daily, int dailyMinute,
+            int intervalSeconds, int minGap) {
         if (!LibraryStore.TRIGGER_TIMER.equals(trigger)) {
             return minGap <= 0 ? getString(R.string.min_gap_every)
                     : getString(R.string.min_gap_value, minGap);
         }
         String modeText = getString(LibraryStore.MODE_RANDOM.equals(mode)
                 ? R.string.mode_random : R.string.mode_order);
+        if (daily) {
+            return modeText + " · " + getString(R.string.schedule_daily_value, formatDaily(dailyMinute));
+        }
         return modeText + " · " + getString(R.string.slot_every_prefix)
                 + formatInterval(intervalSeconds);
     }
@@ -4781,13 +4809,17 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    /** 该范围的设置摘要行：模式 · 每 X（卡片用）；事件档（回桌面 / 灭屏）显示触发方式而非间隔。 */
+    /** 该范围的设置摘要行：模式 · 每 X（或 模式 · 每日 HH:mm）；事件档显示触发方式而非间隔。 */
     String slotIntervalDisplay(boolean forHome) {
         boolean random = LibraryStore.MODE_RANDOM.equals(LibraryStore.scopeMode(this, forHome));
         String modeText = getString(random ? R.string.mode_random : R.string.mode_order);
         if (LibraryStore.isEventTrigger(this, forHome)) {
             return modeText + " · " + getString(
                     LibraryStore.triggerLabelRes(LibraryStore.scopeTriggerMode(this, forHome)));
+        }
+        if (LibraryStore.scopeDaily(this, forHome)) {
+            return modeText + " · " + getString(R.string.schedule_daily_value,
+                    formatDaily(LibraryStore.scopeDailyMinute(this, forHome)));
         }
         return modeText + " · " + getString(R.string.slot_every_prefix)
                 + formatInterval(LibraryStore.scopeIntervalSeconds(this, forHome));
@@ -4816,8 +4848,46 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 间隔滚轮选择器（时/分上下滑）：分钟按 15 步进（00/15/30/45），下限 15 分钟、上限 23:45；只回填草稿。
+     * 定时档的排法选择：按间隔 / 每日一切（单选列表，标题写在标题栏，不配 setMessage ——
+     * 列表项配了 message 会被量成零高，真机上选项整块消失）。
      */
+    void showScheduleModeChoice(final boolean currentDaily, final Consumer<Boolean> onPicked) {
+        String[] items = {getString(R.string.schedule_mode_interval), getString(R.string.schedule_mode_daily)};
+        new AppAlertDialogBuilder(this)
+                .setTitle(R.string.lib_interval)
+                .setSingleChoiceItems(items, currentDaily ? 1 : 0, (dialog, which) -> {
+                    dialog.dismiss();
+                    onPicked.accept(which == 1);
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** 「每日一切」的时刻滚轮（时 / 分，分钟 15 步进，默认 00:00）：只回填草稿。 */
+    void showDailyPicker(final int currentMinute, final IntConsumer onPicked) {
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(pad, pad / 2, pad, 0);
+        final NumberPicker[] wheels = timeWheels(currentMinute);
+        row.addView(wheelColumn(wheels[0], getString(R.string.interval_hour)));
+        row.addView(wheelColumn(wheels[1], getString(R.string.interval_minute)));
+        new AppAlertDialogBuilder(this)
+                .setTitle(R.string.schedule_daily_title)
+                .setView(row)
+                .setPositiveButton(R.string.confirm, (dialog, which) -> onPicked.accept(
+                        wheels[0].getValue() * 60 + wheels[1].getValue() * 15))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** 每日时刻文案：分钟数 → HH:mm。 */
+    String formatDaily(int minuteOfDay) {
+        return timeText(minuteOfDay);
+    }
+
+    /** 间隔滚轮选择器（时/分上下滑）：分钟按 15 步进（00/15/30/45），下限 15 分钟、上限 23:45；只回填草稿。 */
     void showIntervalPicker(final boolean forHome, final int currentSeconds, final IntConsumer onPicked) {
         int minutesTotal = Math.max(15, currentSeconds / 60);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);

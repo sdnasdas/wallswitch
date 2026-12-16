@@ -49,6 +49,8 @@ public class LibraryStore {
     public static final String TRIGGER_SCREEN_OFF = "screen_off";
     // 默认切换间隔（秒）
     public static final int DEFAULT_INTERVAL_SECONDS = 1800;
+    // 「每日一切」的默认时刻（当天分钟数，0 = 00:00）
+    public static final int DEFAULT_DAILY_MINUTE = 0;
     // 最短切换间隔（秒）：WorkManager 省电方案的系统下限为 15 分钟
     public static final int MIN_INTERVAL_SECONDS = 15 * 60;
     /**
@@ -442,6 +444,56 @@ public class LibraryStore {
         SwitchLog.recordModeChange(ctx, forHome,
                 ctx.getString(MODE_RANDOM.equals(normalized) ? R.string.mode_random : R.string.mode_order),
                 TimerScheduler.scopeTrigger(ctx, forHome));
+    }
+
+    /**
+     * 「每日一切」：定时档的另一种排法 —— 不按间隔，而是一天里固定一个时刻（分钟数 0~1439）换一张。
+     * 与 {@link #scopeIntervalSeconds} 互斥，同一时刻只有一档生效（daily 为真时间隔不参与调度）；
+     * 事件档（回桌面 / 灭屏）没有每日一顿，一律按「不是每日」处理。
+     */
+    public static boolean scopeDaily(Context ctx, boolean forHome) {
+        return !isEventTrigger(ctx, forHome)
+                && ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .getBoolean(slotKey(forHome) + "_daily", false);
+    }
+
+    /** 每日切换时刻（当天分钟数，0 = 00:00，默认 00:00）。 */
+    public static int scopeDailyMinute(Context ctx, boolean forHome) {
+        return clampMinuteOfDay(ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(slotKey(forHome) + "_daily_minute", DEFAULT_DAILY_MINUTE));
+    }
+
+    /** 当天分钟数夹到 0~1439（0 = 00:00，1439 = 23:59）。 */
+    public static int clampMinuteOfDay(int minutes) {
+        return Math.max(0, Math.min(24 * 60 - 1, minutes));
+    }
+
+    /**
+     * 改该范围的「每日一切」：daily 决定换不换档，minute 是每天那一刻（当天分钟数）。
+     * 有库就按新时刻重排这一面的定时（restartScope 会把下次触发时刻换到下一个 dailyTime）；
+     * 没库只记偏好。值没变就什么都不做（不白重排一轮）。
+     */
+    public static void setScopeDaily(Context ctx, boolean forHome, boolean daily, int minute) {
+        int clamped = clampMinuteOfDay(minute);
+        boolean wasDaily = scopeDaily(ctx, forHome);
+        if (daily == wasDaily && clamped == scopeDailyMinute(ctx, forHome)) {
+            return;
+        }
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putBoolean(slotKey(forHome) + "_daily", daily)
+                .putInt(slotKey(forHome) + "_daily_minute", clamped)
+                .apply();
+        if (daily && !wasDaily) {
+            // 刚切到这一档：今天这一刻可能早就过了，但「下一次」按配置应是下一个 dailyTime，
+            // 所以把今天记成已换过 —— 免得一回到应用就被补切闸门当场换一张（与选中后所见不符）
+            TimerScheduler.markDailyApplied(ctx, forHome);
+        }
+        String libId = slotLibId(ctx, forHome);
+        if (libId == null || libId.isEmpty()) {
+            TimerScheduler.scheduleScope(ctx, forHome);
+            return;
+        }
+        TimerScheduler.restartScope(ctx, forHome, null);
     }
 
     /** 该范围占位库的切换间隔（秒，下限 15 分钟）。 */
