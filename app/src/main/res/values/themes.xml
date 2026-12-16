@@ -229,6 +229,13 @@
         <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
 
+    <!-- 单张详情页上滑抽屉里的「详细信息」：玻璃底上固定浅色字 + 半透分组卡 -->
+    <style name="ThemeOverlay.Ws.DetailDrawer" parent="ThemeOverlay.Material3.Dark">
+        <item name="colorOnSurface">@color/image_ink</item>
+        <item name="colorOnSurfaceVariant">@color/image_ink_dim</item>
+        <item name="colorSurfaceContainerHighest">@color/detail_drawer_group_bg</item>
+    </style>
+
     <!-- 胶囊底栏标签：选中与否都是中等字重 500；11sp 两个字的宽度与 28dp 图标的图形宽度相当 -->
     <style name="TextAppearance.Ws.NavLabel" parent="TextAppearance.Material3.LabelMedium">
         <item name="android:textSize">11sp</item>

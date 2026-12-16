@@ -1,6 +1,7 @@
 package io.github.sdnasdas.wallswitch;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.text.format.DateFormat;
 import android.view.LayoutInflater;
@@ -17,6 +18,7 @@ import java.util.Date;
 /**
  * 「详细信息」底部面板（v3.188，库内多选「更多」里进）：后台读完 {@link WallpaperInfo} 再弹，
  * 分五组显示用户勾定的十八项。读不到的项显示「—」，不拿别的数据凑。
+ * 内容绑定 {@link #bind} 同时供单张详情页的上滑抽屉复用。
  */
 final class WallpaperInfoSheet {
 
@@ -40,16 +42,21 @@ final class WallpaperInfoSheet {
     private static void present(Activity a, WallpaperInfo info, Bitmap thumb) {
         BottomSheetDialog sheet = new BottomSheetDialog(a);
         View content = LayoutInflater.from(a).inflate(R.layout.sheet_wallpaper_info, null, false);
-        ImageView thumbView = content.findViewById(R.id.info_thumb);
-        if (thumb != null) {
-            thumbView.setImageBitmap(thumb);
-        }
+        bind(a, content, info, thumb);
+        sheet.setContentView(content);
+        sheet.show();
+    }
+
+    /** 把一组 {@link WallpaperInfo} 填进 content（含 info_thumb / info_summary / info_groups 等 id）。 */
+    static void bind(Context a, View content, WallpaperInfo info, Bitmap thumb) {
+        ((ImageView) content.findViewById(R.id.info_thumb)).setImageBitmap(thumb);
         String summary = a.getString(info.live ? R.string.info_live_yes : R.string.info_live_no);
         if (info.fullWidth > 0) {
             summary += " · " + a.getString(R.string.info_size_value, info.fullWidth, info.fullHeight);
         }
         ((TextView) content.findViewById(R.id.info_summary)).setText(summary);
         LinearLayout groups = content.findViewById(R.id.info_groups);
+        groups.removeAllViews();
         String unknown = a.getString(R.string.info_unknown);
 
         LinearLayout image = group(a, groups, R.string.info_group_image);
@@ -101,12 +108,9 @@ final class WallpaperInfoSheet {
         row(a, record, R.string.info_shown,
                 a.getString(R.string.info_shown_value, info.shownHome, info.shownLock));
         row(a, record, R.string.info_last_shown, info.lastShown > 0 ? time(a, info.lastShown) : unknown);
-
-        sheet.setContentView(content);
-        sheet.show();
     }
 
-    private static LinearLayout group(Activity a, LinearLayout parent, int title) {
+    private static LinearLayout group(Context a, LinearLayout parent, int title) {
         TextView header = new TextView(a);
         header.setText(title);
         header.setTextAppearance(R.style.TextAppearance_Ws_Section);
@@ -122,28 +126,28 @@ final class WallpaperInfoSheet {
         return box;
     }
 
-    private static void row(Activity a, LinearLayout box, int label, CharSequence value) {
+    private static void row(Context a, LinearLayout box, int label, CharSequence value) {
         View row = LayoutInflater.from(a).inflate(R.layout.item_info_row, box, false);
         ((TextView) row.findViewById(R.id.info_label)).setText(label);
         ((TextView) row.findViewById(R.id.info_value)).setText(value);
         box.addView(row);
     }
 
-    private static String size(Activity a, int w, int h) {
+    private static String size(Context a, int w, int h) {
         return w > 0 && h > 0 ? a.getString(R.string.info_size_value, w, h) : a.getString(R.string.info_unknown);
     }
 
-    private static String orDash(Activity a, String value) {
+    private static String orDash(Context a, String value) {
         return value == null || value.isEmpty() ? a.getString(R.string.info_unknown) : value;
     }
 
     /** 跟随系统 12/24 小时制的「年-月-日 时:分」。 */
-    private static String time(Activity a, long millis) {
+    private static String time(Context a, long millis) {
         String pattern = DateFormat.is24HourFormat(a) ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd h:mm a";
         return new java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(new Date(millis));
     }
 
-    private static int dp(Activity a, int v) {
+    private static int dp(Context a, int v) {
         return Math.round(v * a.getResources().getDisplayMetrics().density);
     }
 }

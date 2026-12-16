@@ -254,6 +254,7 @@ public class MainActivity extends AppCompatActivity {
     boolean settingWallpaper;
     ViewPager2 detailPager;
     private DetailAdapter detailAdapter;
+    private DetailInfoDrawer detailInfoDrawer;
 
     // ---- 全屏切换记录页（控件/快照/卡片 adapter 都在 SwitchLogController） ----
     final SwitchLogController log = new SwitchLogController(this);
@@ -489,6 +490,7 @@ public class MainActivity extends AppCompatActivity {
         InsetsHelper.edgeToEdge(this);
         final View detailTop = findViewById(R.id.detail_top);
         final View detailBottom = findViewById(R.id.detail_bottom);
+        final View detailDrawer = findViewById(R.id.detail_info_drawer);
         // <include android:id="page_switch_log"> 会覆盖被包含布局根上的 log_root id，
         // 不能再按 log_root 查（会是 null，第一次分发 insets 就启动崩溃）。pageLog 就是那棵根。
         final View logRoot = pageLog;
@@ -498,6 +500,7 @@ public class MainActivity extends AppCompatActivity {
             applyBottomInset();
             detailTop.setPadding(b[0], b[1], b[2], 0);
             detailBottom.setPadding(b[0], dp(32), b[2], b[3]);
+            detailDrawer.setPadding(b[0], 0, b[2], b[3]);
             pageLibrary.setPadding(b[0], b[1], b[2], b[3]);
             pageSettingsSecondary.setPadding(b[0], b[1], b[2], b[3]);
             logRoot.setPadding(b[0], b[1], b[2], b[3]);
@@ -1063,6 +1066,10 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
                 if (detailOpen) {
+                    if (detailInfoDrawer != null && detailInfoDrawer.isOpen()) {
+                        closeDetailInfoDrawer();
+                        return;
+                    }
                     if (detailPreview) {
                         exitDetailPreview();
                         return;
@@ -3823,6 +3830,9 @@ public class MainActivity extends AppCompatActivity {
         });
         setupLiveView();
         detailOverlay = findViewById(R.id.detail_launcher_overlay);
+        detailInfoDrawer = findViewById(R.id.detail_info_drawer);
+        detailInfoDrawer.setSource(findViewById(R.id.detail_glass_source));
+        ((DetailPageLayout) pageDetail).bind(detailInfoDrawer, this::openDetailInfoDrawer);
         detailToolbar.setNavigationOnClickListener(v -> closeDetail());
         detailToolbar.setOnMenuItemClickListener(item -> {
             WallpaperStore.Item current = detailItem();
@@ -3911,6 +3921,7 @@ public class MainActivity extends AppCompatActivity {
         detailUsesFilter = filtered;
         detailAdapter.setItems(items);
         detailPager.setCurrentItem(index, false);
+        ((DetailPageLayout) pageDetail).setSwipeUpEnabled(true);
         motion.show(pageDetail, detailAdapter::isEntryReady);
         // 黑底上状态栏图标得是浅色
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
@@ -3924,6 +3935,9 @@ public class MainActivity extends AppCompatActivity {
         }
         detailOpen = false;
         stopLive();
+        if (detailInfoDrawer != null) {
+            detailInfoDrawer.close(false);
+        }
         unbindImageTree(pageDetail);
         if (detailPreview) {
             exitDetailPreview(false);
@@ -4010,6 +4024,27 @@ public class MainActivity extends AppCompatActivity {
             unlink.setVisible(!fromAll);
         }
         refreshLiveMenu();
+        if (detailInfoDrawer != null && detailInfoDrawer.isOpen()) {
+            detailInfoDrawer.showInfo(item);
+        }
+    }
+
+    private void openDetailInfoDrawer() {
+        if (!detailOpen || detailInfoDrawer == null) {
+            return;
+        }
+        stopLive();
+        detailInfoDrawer.open();
+        WallpaperStore.Item item = detailItem();
+        if (item != null) {
+            detailInfoDrawer.showInfo(item);
+        }
+    }
+
+    private void closeDetailInfoDrawer() {
+        if (detailInfoDrawer != null) {
+            detailInfoDrawer.close(true);
+        }
     }
 
     /** 详情页翻页：每页一张成品图按屏幕长边降采样，先放缩略图占位。 */
@@ -4066,8 +4101,14 @@ public class MainActivity extends AppCompatActivity {
             // 桌面预览时按桌面的方式铺（centerCrop，和引擎上屏一样），平时整张看全（fitCenter）
             ((ImageView) holder.itemView).setScaleType(detailPreview
                     ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
-            // 单击画面：开关桌面图标预览（不用进裁剪页）
-            holder.itemView.setOnClickListener(v -> toggleDetailPreview());
+            // 单击画面：抽屉开着先收起抽屉，否则开关桌面图标预览（不用进裁剪页）
+            holder.itemView.setOnClickListener(v -> {
+                if (detailInfoDrawer != null && detailInfoDrawer.isOpen()) {
+                    closeDetailInfoDrawer();
+                    return;
+                }
+                toggleDetailPreview();
+            });
             // 长按画面播实况：按住期间循环，松手即停。不是实况的那张不吃长按（返回 false，什么都不发生）
             holder.itemView.setOnLongClickListener(v -> {
                 WallpaperStore.Item current = detailItem();
@@ -4105,6 +4146,9 @@ public class MainActivity extends AppCompatActivity {
             exitDetailPreview();
             return;
         }
+        if (detailInfoDrawer != null && detailInfoDrawer.isOpen()) {
+            detailInfoDrawer.close(false);
+        }
         if (!LauncherPreviewOverlay.overlayFile(this).exists()) {
             overlayPickForDetail = true;
             pickLauncherOverlay();
@@ -4139,6 +4183,10 @@ public class MainActivity extends AppCompatActivity {
         }
         // 实况层是按「整张看全」的位置摆的，铺法一换就对不上，先停掉；预览里长按再播会按新铺法摆
         stopLive();
+        if (detailInfoDrawer != null) {
+            detailInfoDrawer.close(false);
+        }
+        ((DetailPageLayout) pageDetail).setSwipeUpEnabled(false);
         UiMotion.preview(this, detailPager.getChildAt(0), detailOverlay,
                 findViewById(R.id.detail_top), findViewById(R.id.detail_bottom));
         detailPreview = true;
@@ -4178,6 +4226,7 @@ public class MainActivity extends AppCompatActivity {
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
                 .show(androidx.core.view.WindowInsetsCompat.Type.systemBars());
         setCutoutShortEdges(false);
+        ((DetailPageLayout) pageDetail).setSwipeUpEnabled(true);
         applyDetailScaleType();
         if (detailOpen) {
             refreshLiveMenu();

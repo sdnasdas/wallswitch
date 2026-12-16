@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 单张详情页的上滑「详细信息」抽屉：高度由 DetailInfoDrawer 固定为父高度的 1/2，玻璃底自绘。
+     顶部把手行只负责向下收起（不改变高度）；下方内容区独立竖向滚动、也把横向手势交给翻页。 -->
+<io.github.sdnasdas.wallswitch.DetailInfoDrawer xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/detail_info_drawer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layout_gravity="bottom"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <FrameLayout
+        android:id="@+id/detail_info_handle"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:contentDescription="@string/info_title">
+
+        <View
+            android:layout_width="36dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center"
+            android:background="@drawable/detail_drawer_handle_bg" />
+
+        <ImageButton
+            android:id="@+id/detail_info_close"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="8dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/detail_info_close"
+            android:src="@drawable/ic_close"
+            app:tint="@color/image_ink_dim" />
+    </FrameLayout>
+
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/detail_info_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:overScrollMode="never">
+
+        <include layout="@layout/content_wallpaper_info" />
+    </androidx.core.widget.NestedScrollView>
+</io.github.sdnasdas.wallswitch.DetailInfoDrawer>

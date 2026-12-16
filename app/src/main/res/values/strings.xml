@@ -739,6 +739,8 @@
     <string name="detail_live_play">播放实况</string>
     <string name="detail_live_stop">停止播放</string>
     <string name="detail_live_failed">实况播放失败：原图里的实况段读不出来</string>
+    <string name="detail_info_loading">读取中…</string>
+    <string name="detail_info_close">收起详细信息</string>
     <!-- 来源面板 -->
     <string name="add_source_album">从相册选择</string>
     <string name="add_source_album_sub">图片与 MP4 可混选，视频可转成 Live</string>
