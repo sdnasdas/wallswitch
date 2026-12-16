@@ -164,6 +164,12 @@ public class WallpaperStore {
         public long importedAt;
         public String credit;
         public String link;
+        /**
+         * 各库内的手动顺序（库 id → 序号，0 起）：用户在图库「整理」里拖出来的排列（v3.2xx）。
+         * 一张图可以挂在几个库里，而各库可以各自排，所以按库分别记；没记过的库按 library.json
+         * 里的原始数组顺序排在后面（见 {@link #loadByLib}）。
+         */
+        public final Map<String, Integer> libOrder = new HashMap<>();
 
         /** 有没有可复原的构图参数（尺寸有效 + 矩形不退化）。 */
         public boolean hasCropRect() {
@@ -311,6 +317,15 @@ public class WallpaperStore {
                 item.importedAt = obj.optLong("imported_at", 0L);
                 item.credit = optNonEmpty(obj, "credit");
                 item.link = optNonEmpty(obj, "link");
+                // 各库内的手动顺序：老文件/老备份包读不到就是空（按原始数组顺序显示）
+                JSONObject orderObj = obj.optJSONObject("lib_order");
+                if (orderObj != null) {
+                    java.util.Iterator<String> keys = orderObj.keys();
+                    while (keys.hasNext()) {
+                        String lid = keys.next();
+                        item.libOrder.put(lid, orderObj.optInt(lid, 0));
+                    }
+                }
                 result.add(item);
             }
         } catch (Exception ignored) {
@@ -831,7 +846,8 @@ public class WallpaperStore {
         }
     }
 
-    /** 列出指定壁纸库内的全部壁纸（按添加顺序）。传「全部壁纸」的 id 走 {@link #loadAllOrdered}。 */
+    /** 列出指定壁纸库内的全部壁纸（按该库自己的手动顺序，没排过的排在后面随原数组顺序）。
+     *  传「全部壁纸」的 id 走 {@link #loadAllOrdered}。 */
     public static List<Item> loadByLib(Context context, String libId) {
         if (LibraryStore.isAll(libId)) {
             return loadAllOrdered(context);
@@ -842,7 +858,50 @@ public class WallpaperStore {
                 result.add(item);
             }
         }
+        sortByLibOrder(result, libId);
         return result;
+    }
+
+    /**
+     * 按某库的手动顺序排（{@link Item#libOrder}）：有号的按号升序，没号的（新导入/从没整理过）
+     * 一律排在后面。Collections.sort 是稳定排序，所以没号的那批之间仍保持 library.json 的原顺序。
+     */
+    private static void sortByLibOrder(List<Item> items, String libId) {
+        Collections.sort(items, (a, b) -> {
+            Integer ia = a.libOrder.get(libId);
+            Integer ib = b.libOrder.get(libId);
+            int va = ia == null ? Integer.MAX_VALUE : ia;
+            int vb = ib == null ? Integer.MAX_VALUE : ib;
+            return Integer.compare(va, vb);
+        });
+    }
+
+    /**
+     * 写回某个库内的壁纸顺序（图库「整理」拖完保存）：{@code orderedIds} 里出现的按它的下标编号，
+     * 这个库里其余没出现在列表里的（理论上不该有）接在后面，保证一张都不丢。
+     * 只动这一个库的号，别的库各自的顺序与随机模式都不受影响。
+     */
+    public static void setLibOrder(Context context, String libId, List<String> orderedIds)
+            throws Exception {
+        if (libId == null || libId.isEmpty() || orderedIds == null) {
+            return;
+        }
+        List<Item> items = load(context);
+        int index = 0;
+        for (String id : orderedIds) {
+            for (Item item : items) {
+                if (item.id.equals(id) && item.inLib(libId)) {
+                    item.libOrder.put(libId, index++);
+                    break;
+                }
+            }
+        }
+        for (Item item : items) {
+            if (item.inLib(libId) && !item.libOrder.containsKey(libId)) {
+                item.libOrder.put(libId, index++);
+            }
+        }
+        saveLibrary(context, items);
     }
 
     /**
@@ -855,8 +914,16 @@ public class WallpaperStore {
         List<Item> result = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (LibraryStore.Library lib : LibraryStore.load(context)) {
+            // 每个库内部按它自己的手动顺序拼接（整理过的顺序在「全部壁纸」里同样生效）
+            List<Item> inLib = new ArrayList<>();
             for (Item item : items) {
-                if (item.inLib(lib.id) && seen.add(item.id)) {
+                if (item.inLib(lib.id)) {
+                    inLib.add(item);
+                }
+            }
+            sortByLibOrder(inLib, lib.id);
+            for (Item item : inLib) {
+                if (seen.add(item.id)) {
                     result.add(item);
                 }
             }
@@ -1766,6 +1833,10 @@ public class WallpaperStore {
             }
             if (item.link != null) {
                 obj.put("link", item.link);
+            }
+            // 各库内的手动顺序：没排过的图不写，老文件字节不变；旧版本读到不认识的键直接忽略
+            if (!item.libOrder.isEmpty()) {
+                obj.put("lib_order", new JSONObject(item.libOrder));
             }
             arr.put(obj);
         }

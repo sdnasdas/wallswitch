@@ -103,5 +103,20 @@
             android:visibility="gone"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
+
+        <!-- 整理态才出现的拖动把手（占右下角；整理时「已收藏」那枚让位，两者不抢同一格） -->
+        <ImageView
+            android:id="@+id/iv_sort_handle"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_margin="4dp"
+            android:background="@drawable/badge_format_bg"
+            android:contentDescription="@string/wallpaper_sort"
+            android:padding="3dp"
+            android:src="@drawable/ic_drag_handle"
+            android:tint="@android:color/white"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@id/img_thumb"
+            app:layout_constraintEnd_toEndOf="parent" />
     </androidx.constraintlayout.widget.ConstraintLayout>
 </LinearLayout>

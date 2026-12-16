@@ -661,6 +661,9 @@
     <!-- 库详情 -->
     <string name="lib_rename">重命名</string>
     <string name="lib_delete_this">删除这个库</string>
+    <!-- 库内「整理」：拖动格子调整这个库的壁纸顺序（写进 library.json，顺序切换按它走） -->
+    <string name="wallpaper_sort">整理</string>
+    <string name="wallpaper_sort_hint">按住格子拖动调整顺序，完成后点右上角 ✓</string>
     <string name="lib_set_home">设为桌面</string>
     <string name="lib_set_lock">设为锁屏</string>
     <string name="lib_using_home">桌面使用中</string>
