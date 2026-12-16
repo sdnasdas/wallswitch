@@ -85,9 +85,6 @@ final class HomePreview {
         }
         rect = normRect;
         WallSwitchService.notifyPreviewChanged();
-        if (remote != null) {
-            remote.onPreviewChanged();
-        }
     }
 
     static void stop() {
@@ -130,6 +127,7 @@ final class HomePreview {
             VISIBLE_ENGINES.remove(engine);
         }
         if (remote != null) {
+            // 桌面不可见（切到别的应用、灭屏）只是收起悬浮层，会话留着；回来还能接着调
             remote.setShown(!VISIBLE_ENGINES.isEmpty());
         }
     }

@@ -2,7 +2,6 @@ package io.github.sdnasdas.wallswitch;
 
 import android.app.KeyguardManager;
 import android.content.Context;
-import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.provider.Settings;
@@ -12,7 +11,6 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -22,105 +20,85 @@ import android.widget.TextView;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+/**
+ * 桌面实景取景模式的悬浮层，三扇窗：
+ *
+ * <ul>
+ *   <li>整屏拦截层：只在「编辑」打开时接收触摸，单指拖动平移、双指捏合缩放；关掉后不接收触摸，
+ *       桌面恢复原样——翻页、点应用、后台界面都能正常用。</li>
+ *   <li>左下控件窗：铅笔开关（打开 / 关闭编辑）+ 撤销并返回。</li>
+ *   <li>右下控件窗：应用。</li>
+ * </ul>
+ *
+ * <p>两扇控件窗始终能点，所以即使编辑开着、后台界面被拦截层盖住，把铅笔关掉就能正常操作。
+ */
 final class HomePreviewRemote {
+    /** 两个胶囊整体往上抬 1cm（约 63dp），给桌面底部的图标和手势区让位。 */
+    private static final int LIFT_DP = 63;
+
     private final Context context;
     private final HomePreview.Host host;
     private final WindowManager windows;
-    private final WindowManager.LayoutParams params;
-    private final RemoteGlassPanel panel;
-    private final int panelWidth;
-    private final View top;
-    private final View pad;
-    private final View actions;
-    private final ImageView toggle;
-    private final ImageView bubble;
-    private int screenWidth;
-    private int screenHeight;
-    private int insetTop;
+    private final FrameLayout surface;
+    private final WindowManager.LayoutParams surfaceParams;
+    private final LinearLayout left;
+    private final WindowManager.LayoutParams leftParams;
+    private final TextView right;
+    private final WindowManager.LayoutParams rightParams;
+    private final ImageView pencil;
+    private int insetLeft;
+    private int insetRight;
     private int insetBottom;
     private boolean attached;
-    private boolean collapsed;
+    private boolean editing;
 
     HomePreviewRemote(Context context, HomePreview.Host host) {
         this.context = new ContextThemeWrapper(context, R.style.AppTheme);
         this.host = host;
         windows = context.getSystemService(WindowManager.class);
-        screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-        screenHeight = context.getResources().getDisplayMetrics().heightPixels;
-        panelWidth = Math.min(dp(256), screenWidth - dp(24));
-        params = new WindowManager.LayoutParams(panelWidth,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-                PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.LEFT;
-        params.x = Math.max(dp(12), screenWidth - panelWidth - dp(12));
-        params.y = Math.max(dp(32), screenHeight - dp(330));
-        panel = new RemoteGlassPanel(this.context);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(8), dp(4), dp(8), dp(8));
-        panel.setCornerRadiusPx(dp(20));
-        panel.setElevation(dp(8));
-        FrameLayout topBar = new FrameLayout(this.context);
-        topBar.setContentDescription(this.context.getString(R.string.home_preview_handle_accessibility));
-        View grabber = new View(this.context);
-        grabber.setBackground(background(0x66FFFFFF, 2));
-        topBar.addView(grabber, new FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER));
-        toggle = new ImageView(this.context);
-        toggle.setImageResource(R.drawable.ic_preview_minimize);
-        toggle.setColorFilter(0xB3FFFFFF);
-        toggle.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        toggle.setPadding(dp(6), dp(6), dp(6), dp(6));
-        toggle.setContentDescription(this.context.getString(R.string.home_preview_minimize));
-        toggle.setBackground(circle(0x66000000));
-        toggle.setOnClickListener(v -> setCollapsed(true));
-        bindDragTap(toggle);
-        topBar.addView(toggle, new FrameLayout.LayoutParams(dp(32), dp(32),
-                Gravity.START | Gravity.CENTER_VERTICAL));
-        panel.addView(topBar, new LinearLayout.LayoutParams(-1, dp(32)));
-        bindHandle(topBar);
-        top = topBar;
-        // 收起后的样子：一颗圆形图标，和桌面的方形图标区分得开
-        bubble = new ImageView(this.context);
-        bubble.setImageResource(R.mipmap.ic_launcher);
-        bubble.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        bubble.setContentDescription(this.context.getString(R.string.home_preview_expand));
-        bubble.setVisibility(View.GONE);
-        bubble.setOutlineProvider(new ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setOval(0, 0, view.getWidth(), view.getHeight());
-            }
-        });
-        bubble.setClipToOutline(true);
-        bubble.setOnClickListener(v -> setCollapsed(false));
-        bindDragTap(bubble);
-        panel.addView(bubble, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView padView = label(R.string.home_preview_pad, 13);
-        padView.setBackground(background(0x1FFFFFFF, 12));
-        panel.addView(padView, new LinearLayout.LayoutParams(-1, dp(176)));
-        bindPad(padView);
-        pad = padView;
-        LinearLayout actionRow = new LinearLayout(this.context);
+        surface = new FrameLayout(this.context);
+        TextView mode = label(R.string.home_preview_mode, 13);
+        mode.setBackground(background(0xB3202020, 14));
+        mode.setPadding(dp(14), dp(6), dp(14), dp(6));
+        surface.addView(mode, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER));
+        bindSurface(surface);
+        surfaceParams = overlay(WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT);
+        surfaceParams.flags = surfaceFlags(false);
+        pencil = new ImageView(this.context);
+        pencil.setImageResource(R.drawable.ic_edit);
+        pencil.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        pencil.setPadding(dp(10), dp(10), dp(10), dp(10));
+        pencil.setContentDescription(this.context.getString(R.string.home_preview_edit));
+        pencil.setOnClickListener(v -> setEditing(!editing));
         TextView cancel = action(R.string.home_preview_cancel, () -> {
             host.restoreEntryFrame();
             host.returnToEditor();
         });
-        cancel.setBackground(background(0x40F44336, 24));
-        actionRow.addView(cancel, cell());
-        TextView accept = action(R.string.home_preview_accept, host::returnToEditor);
-        accept.setBackground(background(0xFFF0F0F0, 24));
-        accept.setTextColor(0xFF202020);
-        actionRow.addView(accept, cell());
-        panel.addView(actionRow);
-        actions = actionRow;
-        ViewCompat.setOnApplyWindowInsetsListener(panel, (v, insets) -> {
+        cancel.setBackground(background(0xCCE53935, 24));
+        left = new LinearLayout(this.context);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.addView(pencil, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40));
+        cancelParams.topMargin = dp(10);
+        left.addView(cancel, cancelParams);
+        leftParams = overlay(WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+        right = action(R.string.home_preview_apply, host::returnToEditor);
+        right.setBackground(background(this.context.getColor(R.color.nav_selected_icon), 24));
+        right.setTextColor(0xFFF5F5F5);
+        rightParams = overlay(WindowManager.LayoutParams.WRAP_CONTENT, dp(40), Gravity.BOTTOM | Gravity.END);
+        stylePencil();
+        ViewCompat.setOnApplyWindowInsetsListener(surface, (v, insets) -> {
             androidx.core.graphics.Insets safe = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            insetTop = safe.top;
+            insetLeft = safe.left;
+            insetRight = safe.right;
             insetBottom = safe.bottom;
-            clampPosition();
+            layoutControls();
             return insets;
         });
     }
@@ -139,115 +117,82 @@ final class HomePreviewRemote {
             HomePreview.fail();
             return;
         }
+        attached = true;
         try {
-            windows.addView(panel, params);
-            attached = true;
-            onPreviewChanged();
-            panel.post(this::clampPosition);
+            // 整屏层先加，控件窗后加：控件始终压在整屏层上面，编辑开着也点得到
+            windows.addView(surface, surfaceParams);
+            windows.addView(left, leftParams);
+            windows.addView(right, rightParams);
+            layoutControls();
         } catch (WindowManager.BadTokenException | SecurityException e) {
+            dismiss();
             HomePreview.fail();
         }
     }
 
-    /** 取景框每变一次（拖动 / 缩放壁纸）都要重画玻璃底，玻璃里那块壁纸才跟得上桌面。 */
-    void onPreviewChanged() {
-        panel.updateBackdrop(HomePreview.bitmap(), HomePreview.rect());
-    }
-
     void dismiss() {
-        if (attached) {
-            windows.removeViewImmediate(panel);
-            attached = false;
+        if (!attached) {
+            return;
+        }
+        attached = false;
+        removeQuietly(surface);
+        removeQuietly(left);
+        removeQuietly(right);
+    }
+
+    private void removeQuietly(View view) {
+        try {
+            windows.removeViewImmediate(view);
+        } catch (IllegalArgumentException ignored) {
+            // 这一扇没加上来（或已经掉了），不用管
         }
     }
 
-    /** 收起成一颗圆形图标，实景预览会话不受影响，点一下再展开。 */
-    private void setCollapsed(boolean value) {
-        collapsed = value;
-        top.setVisibility(value ? View.GONE : View.VISIBLE);
-        pad.setVisibility(value ? View.GONE : View.VISIBLE);
-        actions.setVisibility(value ? View.GONE : View.VISIBLE);
-        bubble.setVisibility(value ? View.VISIBLE : View.GONE);
-        panel.setGlassEnabled(!value);
-        panel.setCircular(value);
-        panel.setCornerRadiusPx(dp(20));
-        panel.setPadding(value ? 0 : dp(8), value ? 0 : dp(4), value ? 0 : dp(8), value ? 0 : dp(8));
-        params.width = value ? WindowManager.LayoutParams.WRAP_CONTENT : panelWidth;
+    private void setEditing(boolean value) {
+        editing = value;
+        surfaceParams.flags = surfaceFlags(value);
         if (attached) {
-            windows.updateViewLayout(panel, params);
-            panel.post(this::clampPosition);
+            windows.updateViewLayout(surface, surfaceParams);
+        }
+        stylePencil();
+    }
+
+    private void stylePencil() {
+        pencil.setBackground(circle(editing ? 0xFFF0F0F0 : 0xCC2B2B2B));
+        pencil.setColorFilter(editing ? 0xFF202020 : 0xFFF5F5F5);
+    }
+
+    private void layoutControls() {
+        leftParams.x = insetLeft + dp(12);
+        leftParams.y = insetBottom + dp(12) + dp(LIFT_DP);
+        rightParams.x = insetRight + dp(12);
+        rightParams.y = insetBottom + dp(12) + dp(LIFT_DP);
+        if (attached) {
+            windows.updateViewLayout(left, leftParams);
+            windows.updateViewLayout(right, rightParams);
         }
     }
 
-    /** 拖动和点击合成一个监听：超过滑动阈值算拖动，没动过才算点击。 */
-    private void bindDragTap(View view) {
-        view.setOnTouchListener(new View.OnTouchListener() {
-            float downX;
-            float downY;
-            int originX;
-            int originY;
-            boolean dragging;
-            final int slop = ViewConfiguration.get(context).getScaledTouchSlop();
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                int action = event.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN) {
-                    downX = event.getRawX();
-                    downY = event.getRawY();
-                    originX = params.x;
-                    originY = params.y;
-                    dragging = false;
-                    return true;
-                }
-                if (action == MotionEvent.ACTION_MOVE) {
-                    float dx = event.getRawX() - downX;
-                    float dy = event.getRawY() - downY;
-                    if (!dragging && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
-                        dragging = true;
-                    }
-                    if (dragging) {
-                        params.x = originX + Math.round(dx);
-                        params.y = originY + Math.round(dy);
-                        clampPosition();
-                    }
-                    return true;
-                }
-                if (action == MotionEvent.ACTION_UP && !dragging) {
-                    v.performClick();
-                }
-                return true;
-            }
-        });
+    private static int surfaceFlags(boolean editing) {
+        int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        // 编辑关掉时整屏层不接收触摸，也不拦窗口外的触摸，桌面完全恢复原样
+        return editing ? flags
+                : flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
     }
 
-    private void bindHandle(View handle) {
-        handle.setOnTouchListener(new View.OnTouchListener() {
-            float x;
-            float y;
-            int originX;
-            int originY;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    x = event.getRawX();
-                    y = event.getRawY();
-                    originX = params.x;
-                    originY = params.y;
-                } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                    params.x = originX + Math.round(event.getRawX() - x);
-                    params.y = originY + Math.round(event.getRawY() - y);
-                    clampPosition();
-                } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                    v.performClick();
-                }
-                return true;
-            }
-        });
+    private WindowManager.LayoutParams overlay(int width, int height, int gravity) {
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, height,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = gravity;
+        return params;
     }
 
-    private void bindPad(View pad) {
+    /** 整屏都是取景面：单指拖动平移，双指捏合缩放。 */
+    private void bindSurface(View view) {
         ScaleGestureDetector detector = new ScaleGestureDetector(context,
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     @Override
@@ -256,7 +201,7 @@ final class HomePreviewRemote {
                         return true;
                     }
                 });
-        pad.setOnTouchListener(new View.OnTouchListener() {
+        view.setOnTouchListener(new View.OnTouchListener() {
             float x;
             float y;
             float downX;
@@ -299,20 +244,6 @@ final class HomePreviewRemote {
         });
     }
 
-    private void clampPosition() {
-        if (!attached || panel.getHeight() == 0) {
-            return;
-        }
-        screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-        screenHeight = context.getResources().getDisplayMetrics().heightPixels;
-        params.x = Math.max(0, Math.min(params.x, screenWidth - panel.getWidth()));
-        params.y = Math.max(insetTop,
-                Math.min(params.y, screenHeight - insetBottom - panel.getHeight()));
-        windows.updateViewLayout(panel, params);
-        // 玻璃底按视图在屏幕上的真实位置取壁纸，挪动后要重画
-        panel.invalidate();
-    }
-
     private TextView label(int text, int size) {
         TextView view = new TextView(context);
         view.setText(text);
@@ -326,15 +257,10 @@ final class HomePreviewRemote {
         TextView view = label(text, 13);
         view.setMaxLines(1);
         view.setFocusable(true);
+        view.setPadding(dp(16), 0, dp(16), 0);
         view.setBackgroundResource(R.drawable.edit_tool_bg);
         view.setOnClickListener(v -> click.run());
         return view;
-    }
-
-    private LinearLayout.LayoutParams cell() {
-        LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, dp(48), 1f);
-        cell.setMargins(dp(2), dp(4), dp(2), 0);
-        return cell;
     }
 
     private GradientDrawable background(int color, int radius) {
