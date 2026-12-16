@@ -2178,10 +2178,24 @@ public class MainActivity extends AppCompatActivity {
         private Runnable onPick;
 
         void setItems(List<WallpaperStore.Item> newItems) {
+            List<DisplayRow> before = quickRows();
             items.clear();
             items.addAll(newItems);
             selectedId = items.isEmpty() ? null : items.get(0).id;
-            notifyDataSetChanged();
+            List<DisplayRow> after = quickRows();
+            if (!before.equals(after)) {
+                diffRows(before, after).dispatchUpdatesTo(this);
+            }
+        }
+
+        private List<DisplayRow> quickRows() {
+            List<DisplayRow> out = new ArrayList<>();
+            for (WallpaperStore.Item item : items) {
+                out.add(displayRow(item.id, item.favorite,
+                        Switcher.inUseWhere(MainActivity.this, item.id),
+                        imageRevision(item.id), imageClearEpoch, item.id.equals(selectedId)));
+            }
+            return out;
         }
 
         WallpaperStore.Item selected() {
@@ -2236,8 +2250,12 @@ public class MainActivity extends AppCompatActivity {
                 if (pos == RecyclerView.NO_POSITION || pos >= items.size()) {
                     return;
                 }
+                int previous = indexOfSelected();
                 selectedId = items.get(pos).id;
-                notifyDataSetChanged();
+                if (previous >= 0 && previous != pos) {
+                    notifyItemChanged(previous);
+                }
+                notifyItemChanged(pos);
                 if (onPick != null) {
                     onPick.run();
                 }
@@ -3666,7 +3684,11 @@ public class MainActivity extends AppCompatActivity {
         void setOrganizeMode(boolean on) {
             organizeMode = on;
             selectedIds.clear();
-            notifyDataSetChanged();
+            // 不用 notifyDataSetChanged：那样格子会被作废、拆进回收池再重新 inflate，换手的 ImageView 被清图重解，壁纸一多整屏闪一下
+            notifyItemChanged(0);
+            if (!items.isEmpty()) {
+                notifyItemRangeChanged(1, items.size());
+            }
         }
 
         void toggleSelectAll() {
@@ -3677,7 +3699,10 @@ public class MainActivity extends AppCompatActivity {
                     selectedIds.add(item.id);
                 }
             }
-            notifyDataSetChanged();
+            notifyItemChanged(0);
+            if (!items.isEmpty()) {
+                notifyItemRangeChanged(1, items.size());
+            }
             updateWallpaperOrganizeToolbar();
         }
 

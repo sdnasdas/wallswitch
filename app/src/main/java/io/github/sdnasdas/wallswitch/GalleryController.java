@@ -286,9 +286,20 @@ final class GalleryController {
         }
 
         void setMode(int newMode) {
+            boolean hadNew = mode == NORMAL;
+            boolean hasNew = newMode == NORMAL;
             mode = newMode;
             selectedIds.clear();
-            notifyDataSetChanged();
+            // 不用 notifyDataSetChanged：卡片会被作废进回收池再换手，被勾过的那张落到别的位置，
+            // 取消勾选时 Material 卡片播淡出动画，看起来就是随机一张闪一下对勾
+            if (!rows.isEmpty()) {
+                notifyItemRangeChanged(0, rows.size());
+            }
+            if (hadNew && !hasNew) {
+                notifyItemRemoved(rows.size());
+            } else if (!hadNew && hasNew) {
+                notifyItemInserted(rows.size());
+            }
         }
 
         List<String> currentIds() {
@@ -320,7 +331,9 @@ final class GalleryController {
 
         /** 槽位变更后标签要跟上；库详情的头部（设为桌面/锁屏两颗键）同一处刷。 */
         void refreshBadges() {
-            notifyDataSetChanged();
+            if (!rows.isEmpty()) {
+                notifyItemRangeChanged(0, rows.size());
+            }
             if (a.wallpaperAdapter != null) {
                 a.wallpaperAdapter.refreshHeader();
             }
@@ -330,7 +343,12 @@ final class GalleryController {
             if (!selectedIds.remove(libId)) {
                 selectedIds.add(libId);
             }
-            notifyDataSetChanged();
+            for (int i = 0; i < rows.size(); i++) {
+                if (rows.get(i).lib.id.equals(libId)) {
+                    notifyItemChanged(i);
+                    break;
+                }
+            }
             updateGalleryToolbar();
         }
 

@@ -593,8 +593,16 @@ final class SwitchLogController {
         private AlertDialog logDialog;
 
         void setRows(List<LogRow> value) {
+            // 整份日志每次都从文件重新解析，没有稳定的行身份可做差分：只能整段删了再插，
+            // 好处是至少不会像 notifyDataSetChanged 那样把作废的格子在回收池里换手
+            int before = rows.size();
             rows = value == null ? new ArrayList<>() : value;
-            notifyDataSetChanged();
+            if (before > 0) {
+                notifyItemRangeRemoved(0, before);
+            }
+            if (!rows.isEmpty()) {
+                notifyItemRangeInserted(0, rows.size());
+            }
         }
 
         @Override public int getItemCount() { return rows.size(); }

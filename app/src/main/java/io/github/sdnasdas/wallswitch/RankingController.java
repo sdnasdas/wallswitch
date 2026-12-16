@@ -276,9 +276,36 @@ final class RankingController {
         }
 
         void setData(List<RankRow> podiumValue, List<RankRow> rowsValue) {
+            List<MainActivity.DisplayRow> before = rankRows();
             podium = podiumValue == null ? new ArrayList<>() : podiumValue;
             rows = rowsValue == null ? new ArrayList<>() : rowsValue;
-            notifyDataSetChanged();
+            List<MainActivity.DisplayRow> after = rankRows();
+            if (!before.equals(after)) {
+                a.diffRows(before, after).dispatchUpdatesTo(this);
+            }
+        }
+
+        /** 榜单快照：领奖台占一格（内容是那三根柱），其余一行一格，与 getItemCount/getItemViewType 同构。 */
+        private List<MainActivity.DisplayRow> rankRows() {
+            List<MainActivity.DisplayRow> out = new ArrayList<>();
+            if (hasPodium()) {
+                List<Object> columns = new ArrayList<>();
+                for (RankRow row : podium) {
+                    columns.add(row.wallpaperId);
+                    columns.add(row.count);
+                    columns.add(row.libId);
+                    columns.add(row.libName);
+                    columns.add(row.excluded);
+                    columns.add(a.imageRevision(row.wallpaperId));
+                }
+                columns.add(a.imageClearEpoch);
+                out.add(a.displayRow("podium", columns));
+            }
+            for (RankRow row : rows) {
+                out.add(a.displayRow(row.wallpaperId, row.rank, row.count, row.libId, row.libName,
+                        row.countLine, row.excluded, a.imageRevision(row.wallpaperId), a.imageClearEpoch));
+            }
+            return out;
         }
 
         private boolean hasPodium() {
