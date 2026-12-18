@@ -14,7 +14,9 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.widget.ImageView;
 
+import androidx.transition.ChangeBounds;
 import androidx.transition.ChangeImageTransform;
+import androidx.transition.Fade;
 import androidx.transition.Transition;
 import androidx.transition.TransitionManager;
 import androidx.transition.TransitionSet;
@@ -263,6 +265,81 @@ final class UiMotion {
         begin(activity, new TransitionSet().setOrdering(TransitionSet.ORDERING_TOGETHER)
                 .addTransition(fadeThrough(activity, chrome))
                 .addTransition(imageTransform));
+    }
+
+    /** 顶栏切态（整理/排序 ↔ 普通）：内容换字换图标时做一次短淡入，避免整条顶栏硬切。 */
+    static void refreshToolbar(View toolbar, boolean animate, Runnable swap) {
+        if (toolbar == null) {
+            swap.run();
+            return;
+        }
+        toolbar.animate().cancel();
+        if (!animate || !toolbar.isLaidOut() || !ValueAnimator.areAnimatorsEnabled()) {
+            toolbar.setAlpha(1f);
+            swap.run();
+            return;
+        }
+        toolbar.setAlpha(0f);
+        swap.run();
+        toolbar.animate().alpha(1f).setDuration(180L)
+                .setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    /** 整理/排序提示条显隐：淡入淡出同时过渡高度，避免列表被硬顶一下。 */
+    static void animateHintVisibility(ViewGroup host, View hint, boolean visible) {
+        if (hint == null) {
+            return;
+        }
+        int target = visible ? View.VISIBLE : View.GONE;
+        if (hint.getVisibility() == target) {
+            return;
+        }
+        if (host == null || !host.isLaidOut() || !ValueAnimator.areAnimatorsEnabled()) {
+            hint.setVisibility(target);
+            return;
+        }
+        TransitionManager.endTransitions(host);
+        TransitionSet set = new TransitionSet()
+                .setOrdering(TransitionSet.ORDERING_TOGETHER)
+                .addTransition(new Fade())
+                .addTransition(new ChangeBounds())
+                .setDuration(220L);
+        TransitionManager.beginDelayedTransition(host, set);
+        hint.setVisibility(target);
+    }
+
+    /** 整理态角标/拖动把手的轻量过渡：模式切换后的首帧淡入缩放，其余时候直接显隐。 */
+    static void setVisibleAnimated(View view, boolean visible, boolean animate) {
+        if (view == null) {
+            return;
+        }
+        view.animate().cancel();
+        if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
+            view.setVisibility(visible ? View.VISIBLE : View.GONE);
+            view.setAlpha(1f);
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            return;
+        }
+        if (visible) {
+            if (view.getVisibility() != View.VISIBLE) {
+                view.setAlpha(0f);
+                view.setScaleX(0.65f);
+                view.setScaleY(0.65f);
+                view.setVisibility(View.VISIBLE);
+            }
+            view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180L)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        } else if (view.getVisibility() == View.VISIBLE) {
+            view.animate().alpha(0f).scaleX(0.65f).scaleY(0.65f).setDuration(120L)
+                    .setInterpolator(new AccelerateInterpolator())
+                    .withEndAction(() -> {
+                        view.setVisibility(View.GONE);
+                        view.setAlpha(1f);
+                        view.setScaleX(1f);
+                        view.setScaleY(1f);
+                    }).start();
+        }
     }
 
     private static MaterialFadeThrough fadeThrough(Activity activity, View... targets) {

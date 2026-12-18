@@ -23,6 +23,18 @@
             app:navigationIcon="@drawable/ic_back"
             app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
 
+        <TextView
+            android:id="@+id/tv_library_sort_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/picker_row_bg"
+            android:padding="10dp"
+            android:text="@string/wallpaper_sort_hint"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:visibility="gone" />
+
         <androidx.recyclerview.widget.RecyclerView
             android:scrollbars="none"
             android:id="@+id/recycler_library"

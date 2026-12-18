@@ -228,13 +228,18 @@ public class WallSwitchService extends GLWallpaperService {
         HomePreview.fail();
     }
 
-    /** 打开系统动态壁纸选择器并预选本引擎，引导用户激活引擎模式。 */
-    public static void openActivator(Activity activity) {
+    /** 打开系统动态壁纸选择器并预选本引擎，引导用户激活引擎模式；返回 false 表示跳转本身失败。 */
+    public static boolean openActivator(Activity activity) {
         Intent intent = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
         // 等价 WallpaperManager.EXTRA_CHANGING_LIVE_WALLPAPER（本地类型检查的 android.jar 缺该常量，用字面量）
         intent.putExtra("android.service.wallpaper.extra.LIVE_WALLPAPER_COMPONENT",
                 new ComponentName(activity, WallSwitchService.class));
-        activity.startActivity(intent);
+        try {
+            activity.startActivity(intent);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** 读切换动画设置（缺省淡入）。 */

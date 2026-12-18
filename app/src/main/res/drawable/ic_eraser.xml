@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 粉笔擦：图形外接框按 24x24 视口居中（4.5~19.5，含 1.8 描边后 3.6~20.4），
+     原来框是 4~19 / 5~20，在 20dp 图标里会偏左偏下不到半 dp，顺手对齐。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -6,14 +8,14 @@
     android:viewportHeight="24">
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M4,14.5 L12.5,5 L19,11.5 L10.5,20 L6,20 Z"
+        android:pathData="M4.5,14 L13,4.5 L19.5,11 L11,19.5 L6.5,19.5 Z"
         android:strokeColor="#FF000000"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:strokeWidth="1.8" />
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M8,10.5 L15.5,18"
+        android:pathData="M8.5,10 L16,17.5"
         android:strokeColor="#FF000000"
         android:strokeLineCap="round"
         android:strokeWidth="1.8" />

@@ -33,12 +33,45 @@ final class TakeoverController {
                 .show();
     }
 
+    /** 每次点「去开启」的序号：延迟检测只认最新一次，避免旧回调误弹提示。 */
+    private int activatorToken;
+
     /**
      * 启用：直接拉起系统动态壁纸选择器（本应用没有"关闭"入口，所以不需要任何存档步骤；
      * 要备份系统壁纸请用设置里的「保存当前壁纸」）。
      */
     void enable() {
-        WallSwitchService.openActivator(a);
+        if (!WallSwitchService.openActivator(a)) {
+            showActivatorBlockedDialog();
+            return;
+        }
+        // 部分系统（如 HyperOS 未授予「动态壁纸服务」权限时）会静默吞掉这次跳转，不抛异常也不弹界面。
+        // 延迟检查：Activity 仍停在前台（没被选择器暂停）且引擎仍未激活，就按「拉不起选择器」提示去开权限。
+        final int token = ++activatorToken;
+        a.getWindow().getDecorView().postDelayed(() -> {
+            if (token != activatorToken || a.isFinishing() || a.isDestroyed()) {
+                return;
+            }
+            if (!a.getLifecycle().getCurrentState()
+                    .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                return;
+            }
+            if (WallSwitchService.isActive(a)) {
+                return;
+            }
+            showActivatorBlockedDialog();
+        }, 700L);
+    }
+
+    /** 动态壁纸选择器拉不起来：说明去开权限，给一个直达应用详情页的入口。 */
+    private void showActivatorBlockedDialog() {
+        new AppAlertDialogBuilder(a)
+                .setTitle(R.string.takeover_activate_failed_title)
+                .setMessage(R.string.takeover_activate_failed_msg)
+                .setPositiveButton(R.string.takeover_activate_failed_open_details,
+                        (d, w) -> a.openAppDetails())
+                .setNegativeButton(R.string.close, null)
+                .show();
     }
 
     /**

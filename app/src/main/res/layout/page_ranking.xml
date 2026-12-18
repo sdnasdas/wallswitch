@@ -16,6 +16,12 @@
         app:titleTextAppearance="?attr/textAppearanceTitleLarge">
 
         <!-- 右上角粉笔擦：清空两面上屏统计（圆形图标按钮，点按弹二次确认） -->
+        <!-- 图标居中：MaterialButton 没有文字时把图标当 left drawable 画在 paddingLeft 上（不参与水平
+             居中），而 M3 图标按钮样式给的是左右 10dp padding + 4dp inset，最终落到 14dp，40dp 里
+             20dp 的图标就被顶到中心右侧 4dp。这里把左右 padding 改成 6dp，加上 inset 正好 10dp，
+             图标回到正中；按钮仍是 40dp、点击区域不变。上下 padding 不动 —— 竖向按可用高度居中，
+             本来就对。（用 paddingLeft/Right 而不是 paddingStart/End：MaterialButton 构造时会把
+             算上 inset 的 padding 用 setPaddingRelative 回写一遍，start/end 会被这轮回写覆盖。） -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_rank_clear"
             style="?attr/materialIconButtonFilledStyle"
@@ -24,6 +30,8 @@
             android:layout_gravity="end|center_vertical"
             android:layout_marginEnd="16dp"
             android:contentDescription="@string/rank_clear_desc"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
             app:icon="@drawable/ic_eraser"
             app:iconSize="20dp" />
     </com.google.android.material.appbar.MaterialToolbar>

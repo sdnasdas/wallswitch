@@ -1,6 +1,7 @@
 package io.github.sdnasdas.wallswitch;
 
 import android.content.res.ColorStateList;
+import android.os.SystemClock;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MotionEvent;
@@ -39,6 +40,7 @@ final class GalleryController {
     private RecyclerView galleryRecycler;
     private LibAdapter libAdapter;
     private ItemTouchHelper libDragHelper;
+    private int lastToolbarMode = -1;
 
     GalleryController(MainActivity a) {
         this.a = a;
@@ -140,22 +142,27 @@ final class GalleryController {
 
     /** 顶栏随三态换：普通 = 新建 + ⋯；多选 = ✕ + 已选 N 个 + 删除；排序 = ✕ + 提示 + ✓。 */
     private void updateGalleryToolbar() {
-        Menu menu = galleryToolbar.getMenu();
         int mode = libAdapter.mode;
-        menu.setGroupVisible(R.id.group_gallery_normal, mode == LibAdapter.NORMAL);
-        menu.setGroupVisible(R.id.group_gallery_select, mode == LibAdapter.SELECT);
-        menu.setGroupVisible(R.id.group_gallery_reorder, mode == LibAdapter.REORDER);
-        a.findViewById(R.id.tv_gallery_hint).setVisibility(mode == LibAdapter.REORDER ? View.VISIBLE : View.GONE);
-        if (mode == LibAdapter.NORMAL) {
-            galleryToolbar.setNavigationIcon(null);
-            galleryToolbar.setTitle(R.string.tab_gallery);
-        } else {
-            galleryToolbar.setNavigationIcon(R.drawable.ic_close);
-            galleryToolbar.setNavigationOnClickListener(v -> exitGalleryMode());
-            galleryToolbar.setTitle(mode == LibAdapter.SELECT
-                    ? a.getString(R.string.gallery_select_count, libAdapter.selectedIds.size())
-                    : a.getString(R.string.gallery_reorder));
-        }
+        boolean modeChanged = mode != lastToolbarMode;
+        lastToolbarMode = mode;
+        UiMotion.refreshToolbar(galleryToolbar, modeChanged, () -> {
+            Menu menu = galleryToolbar.getMenu();
+            menu.setGroupVisible(R.id.group_gallery_normal, mode == LibAdapter.NORMAL);
+            menu.setGroupVisible(R.id.group_gallery_select, mode == LibAdapter.SELECT);
+            menu.setGroupVisible(R.id.group_gallery_reorder, mode == LibAdapter.REORDER);
+            if (mode == LibAdapter.NORMAL) {
+                galleryToolbar.setNavigationIcon(null);
+                galleryToolbar.setTitle(R.string.tab_gallery);
+            } else {
+                galleryToolbar.setNavigationIcon(R.drawable.ic_close);
+                galleryToolbar.setNavigationOnClickListener(v -> exitGalleryMode());
+                galleryToolbar.setTitle(mode == LibAdapter.SELECT
+                        ? a.getString(R.string.gallery_select_count, libAdapter.selectedIds.size())
+                        : a.getString(R.string.gallery_reorder));
+            }
+        });
+        UiMotion.animateHintVisibility((ViewGroup) a.findViewById(R.id.page_gallery),
+                a.findViewById(R.id.tv_gallery_hint), mode == LibAdapter.REORDER);
     }
 
     /** 多选删库：先弹二次确认（库与库里的壁纸一并删除），确认后逐库删除。没勾选时只提示。 */
@@ -258,6 +265,7 @@ final class GalleryController {
 
         private final List<Row> rows = new ArrayList<>();
         int mode = NORMAL;
+        private long modeChangedAt;
         final Set<String> selectedIds = new HashSet<>();
 
         void setItems(List<LibraryStore.Library> libs) {
@@ -289,6 +297,8 @@ final class GalleryController {
             boolean hadNew = mode == NORMAL;
             boolean hasNew = newMode == NORMAL;
             mode = newMode;
+            modeChangedAt = SystemClock.elapsedRealtime();
+            setReorderAnimator(mode == REORDER);
             selectedIds.clear();
             // 不用 notifyDataSetChanged：卡片会被作废进回收池再换手，被勾过的那张落到别的位置，
             // 取消勾选时 Material 卡片播淡出动画，看起来就是随机一张闪一下对勾
@@ -406,7 +416,8 @@ final class GalleryController {
                     LibraryStore.ownsScope(a, lib.id, true) ? View.VISIBLE : View.GONE);
             item.findViewById(R.id.badge_lib_lock).setVisibility(
                     LibraryStore.ownsScope(a, lib.id, false) ? View.VISIBLE : View.GONE);
-            item.findViewById(R.id.iv_lib_drag).setVisibility(mode == REORDER ? View.VISIBLE : View.GONE);
+            UiMotion.setVisibleAnimated(item.findViewById(R.id.iv_lib_drag), mode == REORDER,
+                    SystemClock.elapsedRealtime() - modeChangedAt < 450L);
             card.setChecked(mode == SELECT && selectedIds.contains(lib.id));
             // 蓝勾自带颜色：XML 里写 checkedIconTint=@null 会被 MaterialCardView 退回成主题色，只能在这里清掉
             card.setCheckedIconTint(null);

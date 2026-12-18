@@ -8,6 +8,7 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -25,7 +26,8 @@ import java.util.Locale;
 /**
  * 「排行」页（v3.197 定稿）：领奖台前三 + 紧凑榜，按桌面/锁屏两面分别统计每张壁纸的上屏次数。
  * 数据来自 {@link WallpaperStats}（v3.188 起记录），行主位是库名（壁纸标题已下线）。
- * 长按行/领奖台柱弹「排除这张」小菜单：被排除的图不计名次、不进汇总，灰显沉底、长按可恢复
+ * 长按行/领奖台柱弹小菜单：立即应用（选桌面/锁屏后直接上屏）、排除这张（或恢复）、定位进库；
+ * 被排除的图不计名次、不进汇总，灰显沉底、长按可恢复
  * （标记落在 library.json 的 rank_off，走备份还原）；短按一律 {@link MainActivity#openLibraryAndLocate} 定位进库。
  */
 final class RankingController {
@@ -216,19 +218,51 @@ final class RankingController {
         return copy.getTimeInMillis();
     }
 
-    /** 长按行/领奖台柱：排除（或恢复）+ 定位进库；弹窗统一走 AppAlertDialogBuilder。 */
+    /** 长按行/领奖台柱：立即应用 + 排除（或恢复）+ 定位进库；弹窗统一走 AppAlertDialogBuilder。 */
     private void showRowSheet(RankRow row) {
         new AppAlertDialogBuilder(a)
                 .setTitle(row.libName)
                 .setItems(new CharSequence[]{
+                        a.getString(R.string.rank_apply_now),
                         a.getString(row.excluded ? R.string.rank_restore : R.string.rank_exclude),
                         a.getString(R.string.rank_locate)
                 }, (dialog, which) -> {
                     if (which == 0) {
+                        showApplyNow(row);
+                    } else if (which == 1) {
                         toggleExclude(row);
                     } else {
                         a.openLibraryAndLocate(row.libId, row.wallpaperId);
                     }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /**
+     * 「立即应用」的选面弹窗（单选列表，不配 setMessage）。
+     * 选中后不另写一套上屏：接管前置判断走 {@link MainActivity#ensureTakeoverForScope}，
+     * 换库确认与上屏走详情页同一个 {@link WallpaperActions#confirmApplyScope}。
+     */
+    private void showApplyNow(RankRow row) {
+        final WallpaperStore.Item item = row.wallpaperId == null
+                ? null : WallpaperStore.get(a, row.wallpaperId);
+        if (item == null || row.libId == null) {
+            Toast.makeText(a, R.string.locate_gone, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final CharSequence[] faces = {
+                a.getString(R.string.design_apply_home),
+                a.getString(R.string.design_apply_lock)
+        };
+        new AppAlertDialogBuilder(a)
+                .setTitle(R.string.rank_apply_now)
+                .setItems(faces, (dialog, which) -> {
+                    boolean home = which == 0;
+                    if (a.settingWallpaper || !a.ensureTakeoverForScope(home)) {
+                        return;
+                    }
+                    a.actions.confirmApplyScope(item, row.libId, home, !home, faces[which]);
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .show();

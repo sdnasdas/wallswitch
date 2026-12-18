@@ -55,6 +55,8 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.CompoundButton;
@@ -149,6 +151,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String STATE_LOG_OPEN = "log_open";
     private static final String STATE_SETTINGS_SCREEN = "settings_screen";
     private static final String STATE_SETTINGS_TITLE = "settings_title";
+    private static final String STATE_STAGE_FOR_HOME = "stage_for_home";
     // 底部导航统一使用悬浮胶囊
     private static final int CAPSULE_NAV_HEIGHT_DP = 58;
 
@@ -239,6 +242,8 @@ public class MainActivity extends AppCompatActivity {
     private GridLayoutManager wallpaperLayout;
     /** 库内「整理」态拖动排序的拖拽器（与图库那套同一做法，落位即写回 library.json）。 */
     private ItemTouchHelper wallpaperSortHelper;
+    /** 上次库详情顶栏所处的态（0 普通 / 1 多选 / 2 整理），只在切态时做淡入过渡。 */
+    private int lastWallpaperToolbarMode = -1;
     private int wallpaperColumns = 2;
     private int wallpaperFilter;
     /** 日志/此刻卡跳库时待定位的壁纸；只按 id 记，不靠列表下标。 */
@@ -385,6 +390,9 @@ public class MainActivity extends AppCompatActivity {
 
         int tab = savedInstanceState == null ? R.id.nav_now
                 : savedInstanceState.getInt(STATE_TAB, R.id.nav_now);
+        if (savedInstanceState != null) {
+            stageForHome = savedInstanceState.getBoolean(STATE_STAGE_FOR_HOME, true);
+        }
         bottomNav.setSelectedItemId(tab);
         showTab(tab, false);
         setupNavigation();
@@ -436,6 +444,7 @@ public class MainActivity extends AppCompatActivity {
         outState.putBoolean(STATE_LOG_OPEN, log.isOpenOrPending());
         outState.putString(STATE_SETTINGS_SCREEN, settingsSecondaryKey);
         outState.putString(STATE_SETTINGS_TITLE, settingsSecondaryTitle);
+        outState.putBoolean(STATE_STAGE_FOR_HOME, stageForHome);
     }
 
     @Override
@@ -699,7 +708,7 @@ public class MainActivity extends AppCompatActivity {
             exitOrganizeMode();
         }
         if (wallpaperAdapter.isSortMode()) {
-            exitWallpaperSortMode();
+            exitWallpaperSortMode(false);
         }
         if (gallery.inMode()) {
             gallery.exitGalleryMode();
@@ -747,6 +756,13 @@ public class MainActivity extends AppCompatActivity {
         return fragment instanceof SettingsFragment && ((SettingsFragment) fragment).isContentReady();
     }
 
+    private boolean bottomNavSecondary() {
+        return gallery.inMode()
+                || wallpaperAdapter.isOrganizeMode()
+                || wallpaperAdapter.isSortMode()
+                || stageImmersive;
+    }
+
     /** 图库多选/排序、库内多选用动作模式顶替底部三栏；全屏二级覆盖页不改变它。 */
     void updateBottomNav() {
         // 进程重建时设置页的 Fragment 会在 super.onCreate 里就跑完 onCreatePreferences，
@@ -754,12 +770,48 @@ public class MainActivity extends AppCompatActivity {
         if (bottomNav == null || !gallery.isInitialized() || wallpaperAdapter == null) {
             return;
         }
-        boolean secondary = gallery.inMode()
-                || wallpaperAdapter.isOrganizeMode()
-                || wallpaperAdapter.isSortMode()
-                || stageImmersive;
-        bottomNav.setVisibility(secondary ? View.GONE : View.VISIBLE);
-        applyBottomInset();
+        boolean secondary = bottomNavSecondary();
+        int target = secondary ? View.GONE : View.VISIBLE;
+        navGlass.animate().cancel();
+        if (bottomNav.getVisibility() == target) {
+            if (!secondary) {
+                navGlass.setVisibility(View.VISIBLE);
+                navGlass.setAlpha(1f);
+                navGlass.setTranslationY(0f);
+            }
+            applyBottomInset();
+            return;
+        }
+        if (!bottomNav.isLaidOut() || !navGlass.isLaidOut() || !ValueAnimator.areAnimatorsEnabled()) {
+            bottomNav.setVisibility(target);
+            navGlass.setVisibility(target);
+            navGlass.setAlpha(1f);
+            navGlass.setTranslationY(0f);
+            applyBottomInset();
+            return;
+        }
+        if (secondary) {
+            // 先整体淡出下沉，再真正隐藏并同步底栏内边距，避免瞬间消失造成内容跳动
+            navGlass.animate().alpha(0f).translationY(dp(14)).setDuration(150L)
+                    .setInterpolator(new AccelerateInterpolator())
+                    .withEndAction(() -> {
+                        if (bottomNavSecondary() && bottomNav.getVisibility() == View.VISIBLE) {
+                            bottomNav.setVisibility(View.GONE);
+                            navGlass.setVisibility(View.GONE);
+                            navGlass.setAlpha(1f);
+                            navGlass.setTranslationY(0f);
+                            applyBottomInset();
+                        }
+                    }).start();
+        } else {
+            bottomNav.setVisibility(View.VISIBLE);
+            navGlass.setVisibility(View.VISIBLE);
+            navGlass.setAlpha(0f);
+            navGlass.setTranslationY(dp(14));
+            applyBottomInset();
+            navGlass.animate().alpha(1f).translationY(0f).setDuration(220L)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        }
     }
 
     void openLibrary(String libId) {
@@ -989,7 +1041,7 @@ public class MainActivity extends AppCompatActivity {
         clearPendingLocate();
         wallpaperAdapter.clearLocateHighlight();
         exitOrganizeMode();
-        exitWallpaperSortMode();
+        exitWallpaperSortMode(false);
         closeDetail();
         libraryOpen = false;
         syncStageSystemBars();
@@ -1089,7 +1141,7 @@ public class MainActivity extends AppCompatActivity {
                     if (wallpaperAdapter.isOrganizeMode()) {
                         exitOrganizeMode();
                     } else if (wallpaperAdapter.isSortMode()) {
-                        exitWallpaperSortMode();
+                        exitWallpaperSortMode(false);
                     } else {
                         closeLibrary();
                     }
@@ -2901,7 +2953,7 @@ public class MainActivity extends AppCompatActivity {
         });
         libraryRecycler.setLayoutManager(wallpaperLayout);
         libraryRecycler.setAdapter(wallpaperAdapter);
-        // 「整理」态拖动排序：按下即拎起（与图库卡片同一手感），落位就写回这个库的顺序
+        // 「整理」态拖动排序：按下即拎起（与图库卡片同一手感），落位只改内存顺序，点 ✓ 才写回
         wallpaperSortHelper = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
                 ItemTouchHelper.UP | ItemTouchHelper.DOWN | ItemTouchHelper.START | ItemTouchHelper.END, 0) {
             @Override
@@ -2919,9 +2971,6 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder holder) {
                 super.clearView(rv, holder);
-                if (wallpaperAdapter.isSortMode()) {
-                    saveWallpaperOrder();
-                }
             }
 
             @Override
@@ -2945,7 +2994,7 @@ public class MainActivity extends AppCompatActivity {
             } else if (id == R.id.action_select_all) {
                 wallpaperAdapter.toggleSelectAll();
             } else if (id == R.id.action_sort_done) {
-                exitWallpaperSortMode();
+                exitWallpaperSortMode(true);
             }
             return true;
         });
@@ -3080,15 +3129,18 @@ public class MainActivity extends AppCompatActivity {
         selectionBar.setVisibility(View.GONE);
         updateBottomNav();
         updateWallpaperOrganizeToolbar();
-        Toast.makeText(this, R.string.wallpaper_sort_hint, Toast.LENGTH_SHORT).show();
     }
 
-    /** 退「整理」：落盘当前顺序，顶栏/底部栏回原样。 */
-    private void exitWallpaperSortMode() {
+    /** 退「整理」：save=true（✓）落盘当前顺序；save=false（返回/✕）放弃本次调整并还原顺序。 */
+    private void exitWallpaperSortMode(boolean save) {
         if (!wallpaperAdapter.isSortMode()) {
             return;
         }
-        saveWallpaperOrder();
+        if (save) {
+            saveWallpaperOrder();
+        } else {
+            wallpaperAdapter.restoreSortOrder();
+        }
         wallpaperAdapter.setSortMode(false);
         ((ExtendedFloatingActionButton) findViewById(R.id.btn_add)).show();
         updateBottomNav();
@@ -3129,25 +3181,32 @@ public class MainActivity extends AppCompatActivity {
         if (!organize || !selected) {
             dismissSelectionMore();
         }
-        Menu menu = libraryToolbar.getMenu();
         boolean sorting = wallpaperAdapter.isSortMode();
-        menu.setGroupVisible(R.id.group_library_normal, !organize && !sorting);
-        menu.setGroupVisible(R.id.group_library_select, organize);
-        menu.setGroupVisible(R.id.group_library_sort, sorting);
-        if (sorting) {
-            libraryToolbar.setNavigationIcon(R.drawable.ic_close);
-            libraryToolbar.setNavigationOnClickListener(v -> exitWallpaperSortMode());
-            libraryToolbar.setTitle(R.string.gallery_reorder);
-        } else if (organize) {
-            libraryToolbar.setNavigationIcon(R.drawable.ic_close);
-            libraryToolbar.setNavigationOnClickListener(v -> exitOrganizeMode());
-            libraryToolbar.setTitle(getString(R.string.sel_count, wallpaperAdapter.selectedCount()));
-        } else {
-            libraryToolbar.setNavigationIcon(R.drawable.ic_back);
-            libraryToolbar.setNavigationOnClickListener(v -> closeLibrary());
-            LibraryStore.Library lib = currentLib();
-            libraryToolbar.setTitle(lib == null ? "" : lib.name);
-        }
+        int modeKey = sorting ? 2 : organize ? 1 : 0;
+        boolean modeChanged = modeKey != lastWallpaperToolbarMode;
+        lastWallpaperToolbarMode = modeKey;
+        UiMotion.refreshToolbar(libraryToolbar, modeChanged, () -> {
+            Menu menu = libraryToolbar.getMenu();
+            menu.setGroupVisible(R.id.group_library_normal, !organize && !sorting);
+            menu.setGroupVisible(R.id.group_library_select, organize);
+            menu.setGroupVisible(R.id.group_library_sort, sorting);
+            if (sorting) {
+                libraryToolbar.setNavigationIcon(R.drawable.ic_close);
+                libraryToolbar.setNavigationOnClickListener(v -> exitWallpaperSortMode(false));
+                libraryToolbar.setTitle(R.string.gallery_reorder);
+            } else if (organize) {
+                libraryToolbar.setNavigationIcon(R.drawable.ic_close);
+                libraryToolbar.setNavigationOnClickListener(v -> exitOrganizeMode());
+                libraryToolbar.setTitle(getString(R.string.sel_count, wallpaperAdapter.selectedCount()));
+            } else {
+                libraryToolbar.setNavigationIcon(R.drawable.ic_back);
+                libraryToolbar.setNavigationOnClickListener(v -> closeLibrary());
+                LibraryStore.Library lib = currentLib();
+                libraryToolbar.setTitle(lib == null ? "" : lib.name);
+            }
+        });
+        UiMotion.animateHintVisibility((ViewGroup) pageLibrary,
+                findViewById(R.id.tv_library_sort_hint), sorting);
     }
 
     private void setupSelectionBar() {
@@ -3560,6 +3619,9 @@ public class MainActivity extends AppCompatActivity {
         private boolean organizeMode;
         // 「整理」态：拖动格子改这个库的顺序（与多选互斥，勾选集合与它无关）
         private boolean sortMode;
+        // 进入整理时的顺序快照（id 串）：返回/✕ 放弃时用它把内存顺序原样还原
+        private List<String> sortStartIds;
+        private long sortModeChangedAt;
         // 勾选按壁纸 id 记，不按下标：一次整理会把选中的那几张从这一页摘走，下标会串位
         private final Set<String> selectedIds = new HashSet<>();
         // 定位高亮按 id 保存；重绑同一格时保留正在进行的整格放大呼吸。
@@ -3824,6 +3886,13 @@ public class MainActivity extends AppCompatActivity {
         }
 
         void setSortMode(boolean on) {
+            if (on) {
+                sortStartIds = currentIdsInOrder();
+            } else {
+                sortStartIds = null;
+            }
+            sortModeChangedAt = SystemClock.elapsedRealtime();
+            setReorderAnimator(on);
             sortMode = on;
             if (on) {
                 organizeMode = false;
@@ -3833,6 +3902,28 @@ public class MainActivity extends AppCompatActivity {
             if (!items.isEmpty()) {
                 notifyItemRangeChanged(1, items.size());
             }
+        }
+
+        /** 放弃整理：把内存里的顺序退回到进入整理时的样子（不动 library.json）。 */
+        void restoreSortOrder() {
+            if (sortStartIds == null) {
+                return;
+            }
+            List<WallpaperStore.Item> ordered = new ArrayList<>();
+            for (String id : sortStartIds) {
+                for (WallpaperStore.Item item : items) {
+                    if (item.id.equals(id)) {
+                        ordered.add(item);
+                        break;
+                    }
+                }
+            }
+            if (ordered.size() != items.size()) {
+                return;
+            }
+            items = ordered;
+            allItems = new ArrayList<>(ordered);
+            publishItems(items);
         }
 
         /** 该库当前显示顺序的 id（不含头部）：整理完写回 library.json 用。 */
@@ -3846,13 +3937,14 @@ public class MainActivity extends AppCompatActivity {
 
         /**
          * 整理态的一次落位：把条目从 from 挪到 to（两个都是适配器下标，0 是头部所以一律拒绝）。
-         * 只动内存里的显示顺序，写盘由 ItemTouchHelper 松手后统一调 {@code saveWallpaperOrder}。
+         * 只动内存里的显示顺序，点 ✓ 后由 {@code saveWallpaperOrder} 统一写盘。
          */
         boolean moveItem(int from, int to) {
             if (from <= 0 || to <= 0 || from > items.size() || to > items.size() || from == to) {
                 return false;
             }
             items.add(to - 1, items.remove(from - 1));
+            allItems = new ArrayList<>(items);
             notifyItemMoved(from, to);
             return true;
         }
@@ -3918,15 +4010,15 @@ public class MainActivity extends AppCompatActivity {
             inUse.setVisibility(Switcher.inUseWhere(MainActivity.this, item.id) != null
                     ? View.VISIBLE : View.GONE);
             inUse.setText(R.string.in_use_badge);
-            v.findViewById(R.id.iv_fav_badge).setVisibility(item.favorite ? View.VISIBLE : View.GONE);
             boolean selected = selectedIds.contains(item.id);
             // 与图库库卡片同一枚蓝勾：只在勾中时出现，没勾的格子不放空心框
             v.findViewById(R.id.iv_selected_check).setVisibility(
                     organizeMode && selected ? View.VISIBLE : View.GONE);
-            // 整理态：右下角换成一枚拖动把手，「已收藏」让位（同一格不叠两枚）
-            v.findViewById(R.id.iv_sort_handle).setVisibility(sortMode ? View.VISIBLE : View.GONE);
-            v.findViewById(R.id.iv_fav_badge).setVisibility(
-                    !sortMode && item.favorite ? View.VISIBLE : View.GONE);
+            // 整理态：右下角换成一枚拖动把手，「已收藏」让位（同一格不叠两枚）；切态时淡入淡出
+            boolean recentSortChange = SystemClock.elapsedRealtime() - sortModeChangedAt < 450L;
+            UiMotion.setVisibleAnimated(v.findViewById(R.id.iv_sort_handle), sortMode, recentSortChange);
+            UiMotion.setVisibleAnimated(v.findViewById(R.id.iv_fav_badge),
+                    !sortMode && item.favorite, recentSortChange);
             v.setOnClickListener(x -> {
                 int pos = holder.getBindingAdapterPosition();
                 if (pos <= 0 || sortMode) {
@@ -3949,7 +4041,7 @@ public class MainActivity extends AppCompatActivity {
                 toggleSelect(item, pos);
                 return true;
             });
-            // 整理态：按下就拎起来（与图库卡片同一手感，不用等长按），松手落位才写盘
+            // 整理态：按下就拎起来（与图库卡片同一手感，不用等长按），松手只落位，点 ✓ 才写盘
             if (sortMode) {
                 v.setOnTouchListener((view, event) -> {
                     if (event.getActionMasked() == MotionEvent.ACTION_DOWN && wallpaperSortHelper != null) {

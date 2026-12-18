@@ -5,6 +5,7 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.RecyclerView;
 
 /**
@@ -16,6 +17,7 @@ abstract class ImageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     MainActivity a;
     private RecyclerView recycler;
     private boolean shown;
+    private RecyclerView.ItemAnimator reorderAnimator;
     private final UiMotion.ContentBindings bindings = new UiMotion.ContentBindings();
 
     ImageAdapter(MainActivity a) {
@@ -45,6 +47,31 @@ abstract class ImageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     @Override public final void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
         bindRow(holder, position);
         bindings.bound(holder.itemView, position);
+    }
+
+    /**
+     * 整理/排序态临时打开「只动位移」的默认动画器：拖动换位时其他格子平滑让位，
+     * 不再瞬间跳位。默认状态仍关掉 itemAnimator，避免普通刷新整屏闪。
+     */
+    void setReorderAnimator(boolean enabled) {
+        if (recycler == null) {
+            return;
+        }
+        if (enabled) {
+            if (reorderAnimator == null) {
+                DefaultItemAnimator animator = new DefaultItemAnimator();
+                animator.setSupportsChangeAnimations(false);
+                animator.setMoveDuration(160L);
+                animator.setAddDuration(160L);
+                animator.setRemoveDuration(160L);
+                reorderAnimator = animator;
+            }
+            if (recycler.getItemAnimator() != reorderAnimator) {
+                recycler.setItemAnimator(reorderAnimator);
+            }
+        } else if (recycler.getItemAnimator() != null) {
+            recycler.setItemAnimator(null);
+        }
     }
 
     boolean prepareVisible() {
