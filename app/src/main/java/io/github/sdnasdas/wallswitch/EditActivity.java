@@ -15,6 +15,7 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -67,6 +68,13 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
     private Button btnConfirm;
     private LauncherPreviewOverlay overlay;
     private ActivityResultLauncher<PickVisualMediaRequest> shotLauncher;
+    private SeekBar brightnessSlider;
+    private TextView brightnessPercent;
+    /** 本次编辑的显示亮度（20%~100%，默认 1）：确认保存才写回壁纸属性，取消/返回不落盘。 */
+    private float editBrightness = 1f;
+    /** 进实景预览那一刻的亮度（实景预览里点「撤销并返回」要连它一起退回）。 */
+    private float previewEntryBrightness = 1f;
+    private boolean syncingBrightness;
 
     private String inboxId;
     private String itemId;
@@ -117,9 +125,15 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         cropView = findViewById(R.id.crop_view);
         Bundle editorState = getLastCustomNonConfigurationInstance() instanceof Bundle
                 ? (Bundle) getLastCustomNonConfigurationInstance() : savedInstanceState;
+        boolean restoredBrightness = false;
         if (editorState != null) {
             pendingEditorFrame = editorState.getFloatArray("edit_frame");
             overlay.setVisibility(editorState.getBoolean("edit_overlay_visible") ? View.VISIBLE : View.GONE);
+            if (editorState.containsKey("edit_brightness")) {
+                editBrightness = WallpaperStore.normalizeBrightness(
+                        editorState.getFloat("edit_brightness", 1f));
+                restoredBrightness = true;
+            }
         }
         cropView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> applyEditorFrame());
         btnConfirm = findViewById(R.id.btn_confirm);
@@ -159,6 +173,11 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         if (itemId == null && libId == null) {
             btnConfirm.setText(R.string.edit_save_to);
         }
+        if (!restoredBrightness) {
+            editBrightness = itemId == null ? 1f : WallpaperStore.brightnessOf(this, itemId);
+        }
+        cropView.setBrightness(editBrightness);
+        setupBrightnessControl();
         btnConfirm.setOnClickListener(v -> onConfirm());
         findViewById(R.id.btn_cancel).setOnClickListener(v -> onCancel());
         View cancelImport = findViewById(R.id.btn_cancel_import);
@@ -219,6 +238,92 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         entry.setText(getString(R.string.edit_format_entry,
                 getString(WallpaperStore.fullPrefersJpeg(this)
                         ? R.string.fmt_full_jpeg : R.string.fmt_full_png)));
+    }
+
+    /** 亮度条：20%~100% 连续可拖（SeekBar 用 0~80 映射），只改预览不落盘；确认保存时随成品图一起写回。 */
+    private void setupBrightnessControl() {
+        brightnessSlider = findViewById(R.id.edit_brightness_slider);
+        brightnessPercent = findViewById(R.id.edit_brightness_percent);
+        if (brightnessSlider == null || brightnessPercent == null) {
+            return;
+        }
+        brightnessSlider.setMax(80);
+        int pct = Math.round(editBrightness * 100f);
+        brightnessSlider.setProgress(brightnessProgress(pct));
+        brightnessPercent.setText(getString(R.string.brightness_percent, pct));
+        brightnessSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int shown = 20 + progress;
+                if (brightnessPercent != null) {
+                    brightnessPercent.setText(getString(R.string.brightness_percent, shown));
+                }
+                if (!fromUser || syncingBrightness) {
+                    return;
+                }
+                applyEditBrightness(shown / 100f);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+    }
+
+    private static int brightnessProgress(int percent) {
+        return Math.max(0, Math.min(80, percent - 20));
+    }
+
+    /** 本次编辑改亮度：只同步取景预览与实景预览，落盘归确认按钮。 */
+    private void applyEditBrightness(float value) {
+        float normalized = WallpaperStore.normalizeBrightness(value);
+        editBrightness = normalized;
+        if (cropView != null) {
+            cropView.setBrightness(normalized);
+        }
+        if (HomePreview.isActive()) {
+            HomePreview.updateBrightness(normalized);
+        }
+    }
+
+    /** 同步亮度条 UI + 取景预览（实景预览遥控器拖动时用）。 */
+    private void syncBrightnessUi(float value) {
+        float normalized = WallpaperStore.normalizeBrightness(value);
+        editBrightness = normalized;
+        int pct = Math.round(normalized * 100f);
+        syncingBrightness = true;
+        if (brightnessSlider != null) {
+            brightnessSlider.setProgress(brightnessProgress(pct));
+        }
+        if (brightnessPercent != null) {
+            brightnessPercent.setText(getString(R.string.brightness_percent, pct));
+        }
+        syncingBrightness = false;
+    }
+
+    @Override
+    public float brightness() {
+        return editBrightness;
+    }
+
+    @Override
+    public void setBrightness(float value) {
+        float normalized = WallpaperStore.normalizeBrightness(value);
+        if (Math.abs(editBrightness - normalized) < 0.0001f) {
+            return;
+        }
+        editBrightness = normalized;
+        if (cropView != null) {
+            cropView.setBrightness(normalized);
+        }
+        syncBrightnessUi(normalized);
+        if (HomePreview.isActive()) {
+            HomePreview.updateBrightness(normalized);
+        }
     }
 
     /**
@@ -440,6 +545,14 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
                 control.setEnabled(enabled);
             }
         }
+        View brightnessBar = findViewById(R.id.edit_brightness_bar);
+        if (brightnessBar != null) {
+            brightnessBar.setEnabled(enabled);
+            brightnessBar.setAlpha(enabled ? 1f : 0.5f);
+        }
+        if (brightnessSlider != null) {
+            brightnessSlider.setEnabled(enabled);
+        }
         // 取消只在落盘那几秒禁用：解码期间仍要能退出（大图解码要等几秒）
         View cancel = findViewById(R.id.btn_cancel);
         if (cancel != null) {
@@ -563,10 +676,11 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         int srcW = cropView.getSourceWidth();
         int srcH = cropView.getSourceHeight();
         final Context appCtx = getApplicationContext();
+        final float brightness = editBrightness;
         new Thread(() -> {
             // 落盘链（区域解码 + 编码 + 缩略图）是数秒级重活，后台优先级换更低的发热
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-            confirmInBackground(appCtx, visible, hasVisible, srcW, srcH, fork);
+            confirmInBackground(appCtx, visible, hasVisible, srcW, srcH, fork, brightness);
         }, "edit-confirm").start();
     }
 
@@ -585,7 +699,7 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
 
     /** 落盘链主体（后台线程）：导出 → 入库/覆盖/分叉 → 记构图，收尾回主线程报结果并关页。 */
     private void confirmInBackground(Context appCtx, RectF visible, boolean hasVisible,
-                                     int srcW, int srcH, boolean fork) {
+                                     int srcW, int srcH, boolean fork, float brightness) {
         Bitmap result = hasVisible ? exportByRegion(visible, srcW, srcH) : null;
         if (result == null) {
             result = cropFallbackOnUi();
@@ -607,6 +721,8 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
                     // 所以别处的屏不用重上屏，只有本库要把指针从旧条目挪到新条目
                     touchedId = freshId;
                     saved = true;
+                    // 亮度属于这次编辑结果：新条目沿用编辑页里调好的值（而不是旧条目的保存值）
+                    WallpaperStore.setBrightness(appCtx, freshId, brightness);
                     final String fromId = itemId;
                     final String toId = freshId;
                     new Thread(() -> {
@@ -617,6 +733,8 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
                     WallpaperStore.overwrite(appCtx, itemId, result);
                     touchedId = itemId;
                     saved = true;
+                    // 亮度随本次「保存取景」一起落盘（默认 100% 时不写该键）
+                    WallpaperStore.setBrightness(appCtx, itemId, brightness);
                     // 覆盖后立刻把改动推上屏（这张若是桌面/锁屏的当前壁纸），不等下一次切换。
                     // 锁屏路径是阻塞的系统调用，放独立线程；用的是 Application 上下文
                     //（拿 Activity 当 Context 会被 lint 判 context leak）
@@ -635,6 +753,7 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
                 WallpaperStore.confirmImport(appCtx, inboxId, result, libId);
                 touchedId = inboxId;
                 saved = true;
+                WallpaperStore.setBrightness(appCtx, inboxId, brightness);
             }
             // 记下这次的可见矩形，下次点格子进来就落回这里。必须排在入库/覆盖之后：
             // 导入模式的条目是 confirmImport 刚建的那一条，提前写会找不到条目
@@ -863,11 +982,13 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
                 }
                 previewEntryFrame = new RectF();
                 cropView.getVisibleSourceRect(previewEntryFrame);
+                previewEntryBrightness = editBrightness;
                 previewEntryOverlayVisible = overlay.getVisibility() == View.VISIBLE;
                 previewWasStarted = true;
                 overlay.setVisibility(View.GONE);
                 syncPreviewButton();
-                HomePreview.start(this, this, preview, frame, withRemote, editorReturnIntent());
+                HomePreview.start(this, this, preview, frame, editBrightness,
+                        withRemote, editorReturnIntent());
                 if (!withRemote) {
                     Toast.makeText(this, R.string.home_preview_watch_hint, Toast.LENGTH_LONG).show();
                 }
@@ -905,9 +1026,14 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
 
     @Override
     public void restoreEntryFrame() {
-        if (HomePreview.isOwnedBy(this) && previewEntryFrame != null) {
+        if (!HomePreview.isOwnedBy(this)) {
+            return;
+        }
+        if (previewEntryFrame != null) {
             cropView.restoreSourceRect(previewEntryFrame);
         }
+        // 实景预览里点「撤销并返回」：亮度也退回进预览那一刻的值
+        setBrightness(previewEntryBrightness);
     }
 
     @Override
@@ -969,6 +1095,7 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         state.putFloatArray("edit_frame", frame != null ? frame : pendingEditorFrame);
         state.putBoolean("edit_overlay_visible", previewWasStarted ? previewEntryOverlayVisible
                 : overlay.getVisibility() == View.VISIBLE);
+        state.putFloat("edit_brightness", editBrightness);
     }
 
     /** 读取全局底图（解码可能几十毫秒，放后台线程）。 */

@@ -75,6 +75,8 @@ public class WallpaperStore {
     private static final String THUMB_REGEN_KEY = "thumb_regen_v315";
     // 缩略图的 JPEG 压缩质量（缩略图只用于列表显示，没必要无损）
     private static final int JPEG_QUALITY = 90;
+    /** 壁纸显示亮度的下限（20%）：再低压暗得几乎看不见壁纸，调过头不好找回。 */
+    public static final float MIN_BRIGHTNESS = 0.2f;
     // 成品图两档扩展名：无损 PNG 与 JPEG q90，用户在裁剪页那粒胶囊里挑（见下面的 FULL_JPEG_KEY）。
     // 变量名里的 FULL/LEGACY 是历史留下的：早期成品图一律 .jpg，v3.6 起默认改 PNG，v3.121 起两档随用户选，
     // 所以 LEGACY 那份现在只是「老条目与新选 JPEG 的那档」，不再是"待兼容的旧数据"。
@@ -148,6 +150,12 @@ public class WallpaperStore {
          * -1 = 还没算过（存量老条目），过滤时按缩略图现场补算（{@link #probeBrightness}）。
          */
         public int bright = -1;
+        /**
+         * 用户给这张壁纸调的显示亮度（0.2~1.0，默认 1.0 = 全亮度）：桌面 GL 引擎上屏时按这个倍率压暗 RGB。
+         * 与上面的 {@link #bright}（夜间过滤用的画面平均亮度 0~255）是两回事，别混用。
+         * 只在非默认时写进 library.json；老条目/老备份没有这个键，读出来就是 1.0。
+         */
+        public float brightness = 1f;
         /** 用户手动标的「夜间禁用」：夜间时段永不切到这张（与亮度分档无关，v3.152）。 */
         public boolean nightOff;
         /** 收藏：随机切换时被抽中的机会是普通图的 {@link Switcher#FAVORITE_WEIGHT} 倍（v3.188）。 */
@@ -311,6 +319,7 @@ public class WallpaperStore {
                 item.cropBottom = (float) obj.optDouble("crop_b", 0d);
                 // 亮度分档与夜间禁用：老文件读不到就取默认（-1 待补算 / 未禁用）
                 item.bright = obj.optInt("bright", -1);
+                item.brightness = normalizeBrightness((float) obj.optDouble("brightness", 1d));
                 item.nightOff = obj.optBoolean("night_off", false);
                 item.rankExclude = obj.optBoolean("rank_off", false);
                 item.favorite = obj.optBoolean("fav", false);
@@ -735,9 +744,10 @@ public class WallpaperStore {
         Item fresh = new Item();
         fresh.id = newId;
         fresh.joinLib(libId);
-        // 分叉是「这个库里换一版取景」，在用户眼里还是同一张：收藏与入库时间跟着走
+        // 分叉是「这个库里换一版取景」，在用户眼里还是同一张：收藏、亮度与入库时间跟着走
         fresh.favorite = src.favorite;
         fresh.importedAt = src.importedAt;
+        fresh.brightness = src.brightness;
         if (bright >= 0) {
             fresh.bright = bright;
         }
@@ -1365,6 +1375,64 @@ public class WallpaperStore {
         return null;
     }
 
+    /** 把用户调的显示亮度夹到 [20%, 100%] 并按 1% 取整（与面板滑杆一致，避免 JSON 里出现 0.73000001）。 */
+    public static float normalizeBrightness(float value) {
+        if (Float.isNaN(value)) {
+            return 1f;
+        }
+        float clamped = Math.max(MIN_BRIGHTNESS, Math.min(1f, value));
+        return Math.round(clamped * 100f) / 100f;
+    }
+
+    /** 某张壁纸保存的显示亮度（默认 1.0 全亮度）。 */
+    public static float brightnessOf(Context context, String id) {
+        Item item = id == null ? null : get(context, id);
+        return item == null ? 1f : normalizeBrightness(item.brightness);
+    }
+
+    /**
+     * 把某张壁纸的显示亮度写进 library.json（默认 1.0 时不写该键）。
+     * 走 {@link #saveLibrary} 保持解析缓存与文件一致；找不到条目/写盘失败返回 false。
+     * 调用方（亮度面板松手/关闭、切换前兜底）通常在主线程或切换线程上，library.json 只有几 KB，
+     * 同步写一次与收藏/夜间禁用那类写入同价；本方法串行化，避免并发保存互相覆盖。
+     */
+    public static synchronized boolean setBrightness(Context context, String id, float value) {
+        if (context == null || id == null || id.isEmpty()) {
+            return false;
+        }
+        float target = normalizeBrightness(value);
+        Item changedItem = null;
+        float previous = 1f;
+        try {
+            List<Item> items = load(context);
+            boolean found = false;
+            for (Item item : items) {
+                if (item.id.equals(id)) {
+                    found = true;
+                    if (Math.abs(normalizeBrightness(item.brightness) - target) > 0.0001f) {
+                        previous = item.brightness;
+                        item.brightness = target;
+                        changedItem = item;
+                    }
+                    break;
+                }
+            }
+            if (!found) {
+                return false;
+            }
+            if (changedItem != null) {
+                saveLibrary(context, items);
+            }
+            return true;
+        } catch (Exception | OutOfMemoryError e) {
+            // 解析缓存里的条目对象是共享的：写盘失败要把内存值改回去，别让界面/引擎读到没落盘的新值
+            if (changedItem != null) {
+                changedItem.brightness = previous;
+            }
+            return false;
+        }
+    }
+
     /** 获取某张壁纸的全图文件（新数据是无损 PNG，历史数据是 JPEG，都兼容）。 */
     public static File getFullFile(Context context, String id) {
         File dir = new File(context.getFilesDir(), DIR_FULL);
@@ -1815,6 +1883,11 @@ public class WallpaperStore {
             // 与 lib_ids 同一原则：只在非默认时写，单张老文件一个字节不多；旧版本读到不认识的键直接忽略
             if (item.bright >= 0) {
                 obj.put("bright", item.bright);
+            }
+            // 用户调的显示亮度：默认全亮度不写，老文件/默认壁纸一个字节不多；
+            // 与 bright（平均亮度）分开一个键，旧版本读到不认识的键直接忽略
+            if (item.brightness < 0.999f) {
+                obj.put("brightness", round2(item.brightness));
             }
             if (item.nightOff) {
                 obj.put("night_off", true);

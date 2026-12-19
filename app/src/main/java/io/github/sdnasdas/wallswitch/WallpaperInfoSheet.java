@@ -92,6 +92,8 @@ final class WallpaperInfoSheet {
         Boolean light = info.isLight();
         row(a, display, R.string.info_tone, light == null ? unknown
                 : a.getString(light ? R.string.info_tone_light : R.string.info_tone_dark));
+        row(a, display, R.string.info_brightness,
+                a.getString(R.string.brightness_percent, Math.round(info.brightness * 100f)));
         row(a, display, R.string.info_night_off,
                 a.getString(info.nightOff ? R.string.info_yes : R.string.info_no));
 

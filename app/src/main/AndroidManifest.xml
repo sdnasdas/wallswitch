@@ -140,6 +140,18 @@
             android:taskAffinity=""
             android:theme="@style/LibPickerTheme" />
 
+        <!-- 壁纸亮度调节面板：从常驻通知的太阳图标拉起。透明主题叠在桌面上实时看压暗效果，
+             不进最近任务、不把 MainActivity 顶上来、离开即关；亮度属性存在壁纸自己的 library.json -->
+        <activity
+            android:name=".BrightnessActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:theme="@style/BrightnessPanelTheme" />
+
         <!-- 动态壁纸引擎（Muzei 方案）：被设为动态壁纸后桌面由本引擎直接渲染，
              不再走系统静态壁纸链路，根治 MagicOS "幽灵图"；未激活时自动回退静态方案 -->
         <service

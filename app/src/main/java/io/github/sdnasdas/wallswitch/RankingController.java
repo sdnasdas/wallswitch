@@ -218,7 +218,7 @@ final class RankingController {
         return copy.getTimeInMillis();
     }
 
-    /** 长按行/领奖台柱：立即应用 + 排除（或恢复）+ 定位进库；弹窗统一走 AppAlertDialogBuilder。 */
+    /** 长按行/领奖台柱：立即应用（走详情页那套「设为壁纸」弹窗）+ 排除（或恢复）+ 定位进库；弹窗统一走 AppAlertDialogBuilder。 */
     private void showRowSheet(RankRow row) {
         new AppAlertDialogBuilder(a)
                 .setTitle(row.libName)
@@ -239,11 +239,7 @@ final class RankingController {
                 .show();
     }
 
-    /**
-     * 「立即应用」的选面弹窗（单选列表，不配 setMessage）。
-     * 选中后不另写一套上屏：接管前置判断走 {@link MainActivity#ensureTakeoverForScope}，
-     * 换库确认与上屏走详情页同一个 {@link WallpaperActions#confirmApplyScope}。
-     */
+    /** 「立即应用」：直接打开详情页同一个「设为壁纸」弹窗（含立即/到期后切换开关）。 */
     private void showApplyNow(RankRow row) {
         final WallpaperStore.Item item = row.wallpaperId == null
                 ? null : WallpaperStore.get(a, row.wallpaperId);
@@ -251,21 +247,10 @@ final class RankingController {
             Toast.makeText(a, R.string.locate_gone, Toast.LENGTH_SHORT).show();
             return;
         }
-        final CharSequence[] faces = {
-                a.getString(R.string.design_apply_home),
-                a.getString(R.string.design_apply_lock)
-        };
-        new AppAlertDialogBuilder(a)
-                .setTitle(R.string.rank_apply_now)
-                .setItems(faces, (dialog, which) -> {
-                    boolean home = which == 0;
-                    if (a.settingWallpaper || !a.ensureTakeoverForScope(home)) {
-                        return;
-                    }
-                    a.actions.confirmApplyScope(item, row.libId, home, !home, faces[which]);
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show();
+        if (a.settingWallpaper) {
+            return;
+        }
+        a.actions.showSetWallpaperDialog(item, row.libId);
     }
 
     /** 落 rank_off 到 library.json（与收藏同一套 load→改→saveItems），写完就地重读榜单。 */

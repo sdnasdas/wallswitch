@@ -343,6 +343,10 @@ public class LibraryStore {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_LOCK_FOLLOW_HOME, follow)
                 .apply();
+        if (follow) {
+            // 锁屏跟随桌面后不再独立到期：残留的锁屏预约清掉，免得以后关掉跟随又冒出来
+            NextSwitchQueue.clear(ctx, false);
+        }
     }
 
     private static int clampInterval(int seconds) {
@@ -592,6 +596,13 @@ public class LibraryStore {
     public static void setSlotLib(Context ctx, boolean forHome, String libId, boolean logSwitch) {
         String trimmed = libId == null ? "" : libId.trim();
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        // 桌面换库 = 桌面正在显示的那张会被换掉：先把亮度面板里没落盘的值写回原图并收掉面板
+        if (forHome) {
+            String currentSlot = prefs.getString(slotKey(forHome) + "_lib", "");
+            if (!trimmed.equals(currentSlot)) {
+                WallpaperBrightness.beforeHomeSwitch(ctx);
+            }
+        }
         SharedPreferences.Editor editor = prefs.edit();
         if (trimmed.isEmpty()) {
             editor.remove(slotKey(forHome) + "_lib");
@@ -612,6 +623,8 @@ public class LibraryStore {
         // 两条分支各自的重排入口（cancelScope / restartScope）内部都会刷小组件与常驻通知，这里不再重复刷
         if (trimmed.isEmpty()) {
             TimerScheduler.cancelScope(ctx, forHome);
+            // 这一面停用后没有「到期」可等：残留的下一张预约一并清掉
+            NextSwitchQueue.clear(ctx, forHome);
             // 不再使用此面 = 时段换库配置一并清掉、边界任务撤掉（重排后要当新面配）
             editor.remove(slotKey(forHome) + "_lib_sched").apply();
             LibScheduler.cancel(ctx, forHome);

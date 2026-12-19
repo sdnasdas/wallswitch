@@ -13,6 +13,8 @@ final class StageBackdrop {
 
     final View stage;
     Bitmap bitmap;
+    /** 当前舞台壁纸的显示亮度（Android 12 及以下降级玻璃直接画预模糊位图，要跟着一起压暗）。 */
+    float brightness = 1f;
 
     StageBackdrop(View stage) {
         this.stage = stage;

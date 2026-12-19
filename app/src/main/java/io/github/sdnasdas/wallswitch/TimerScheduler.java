@@ -512,7 +512,12 @@ public class TimerScheduler {
         boolean nothingToDo = forHome && !WallSwitchService.isActive(ctx);
         // 日志里的「误差」要跟这一轮承诺的触发时刻比，所以下面那笔写覆盖 next_trigger 之前先把它读出来
         long planned = recordedTrigger(ctx, forHome);
-        boolean ok = !nothingToDo && Switcher.next(ctx, lib.id, forHome);
+        boolean ok = !nothingToDo && Switcher.nextAuto(ctx, lib.id, forHome);
+        // 「下一张」预约可能把这一面换到了另一个库：通知与日志都要报到期后真正上屏的那个库
+        LibraryStore.Library switchedLib = LibraryStore.slotLib(ctx, forHome);
+        if (switchedLib != null) {
+            lib = switchedLib;
+        }
         long now = System.currentTimeMillis();
         String result = nothingToDo ? "engine_inactive" : (ok ? RESULT_OK : Switcher.lastError());
         // 夜间过滤把候选全滤掉不算失败：不弹失败横幅（不然夜里每轮一条噪音），

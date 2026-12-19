@@ -188,6 +188,68 @@ public class Switcher {
     }
 
     /**
+     * 自动切换的统一入口：这一面有「下一张」预约且仍有效时优先消费它，否则回退常规 {@link #next}。
+     * 只在定时 / 每日一切 / 事件触发的自动切换链路调用；手动切图（此刻页、通知、小组件、引擎自愈）
+     * 仍走 {@link #next}，不消费预约。
+     *
+     * <p>预约失效（库没了、图被删/移出库、文件丢失、夜间被过滤）时清掉预约并回退正常选图；
+     * 换库冲突延迟到期这一刻才切换槽位库（预约时不立刻换库，免得提前改变屏上显示）。
+     */
+    public static boolean nextAuto(Context ctx, String libId, boolean forHome) {
+        if (!forHome && lockFollowsHome(ctx)) {
+            lastError = "lock_follows_home";
+            return false;
+        }
+        if (!TakeoverManager.isEnabled(ctx)) {
+            lastError = "takeover_off";
+            return false;
+        }
+        NextSwitchQueue.Entry queued = NextSwitchQueue.get(ctx, forHome);
+        if (queued == null) {
+            return next(ctx, libId, forHome);
+        }
+        LibraryStore.Library queuedLib = LibraryStore.get(ctx, queued.libId);
+        WallpaperStore.Item queuedItem = null;
+        if (queuedLib != null) {
+            for (WallpaperStore.Item item : WallpaperStore.loadByLib(ctx, queued.libId)) {
+                if (item.id.equals(queued.wallpaperId)) {
+                    queuedItem = item;
+                    break;
+                }
+            }
+        }
+        File queuedFile = queuedItem == null ? null : WallpaperStore.getFullFile(ctx, queued.wallpaperId);
+        if (queuedItem == null || queuedFile == null || !queuedFile.exists()
+                || !queuedAllowedAtNight(ctx, queuedItem)) {
+            NextSwitchQueue.clear(ctx, forHome);
+            return next(ctx, libId, forHome);
+        }
+        if (!queued.libId.equals(LibraryStore.slotLibId(ctx, forHome))) {
+            LibraryStore.setSlotLib(ctx, forHome, queued.libId, false);
+        }
+        boolean applied = setCurrent(ctx, queued.libId, queued.wallpaperId, forHome);
+        if (applied) {
+            NextSwitchQueue.clear(ctx, forHome);
+        }
+        return applied;
+    }
+
+    /** 预约图在夜间时段是否允许上屏：与 {@link #nightFilter} 同一套口径。 */
+    private static boolean queuedAllowedAtNight(Context ctx, WallpaperStore.Item item) {
+        if (!isNightNow(ctx)) {
+            return true;
+        }
+        if (item.nightOff) {
+            return false;
+        }
+        if (item.bright < 0) {
+            WallpaperStore.probeBrightness(ctx, item);
+            WallpaperStore.persistBrightness(ctx);
+        }
+        return item.bright < NIGHT_BRIGHT_THRESHOLD;
+    }
+
+    /**
      * 回退到「最近播放」链路的上一张（常驻通知的「上一张」按钮用）：每按一次往回走一张
      * （从链路尾部弹出），走空后静默不动；回退本身不往链路追加，否则会在最后两张之间
      * 来回打转。顺序模式把 seq 对齐到回退到的这张（之后的「下一张」从它后面继续）；
@@ -301,9 +363,11 @@ public class Switcher {
                 .remove(base + "_pool")
                 .apply();
         boolean applied = applyById(ctx, libId, wallpaperId, forHome);
-        // 手动指定也是一次切换：同样记进「最近播放」链路，供常驻通知回退
+        // 手动指定也是一次切换：同样记进「最近播放」链路，供常驻通知回退；
+        // 手动把预约的那张设成当前 = 预约提前兑现，顺手收掉这一面的预约
         if (applied) {
             historyPush(ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), base, oldCurrent);
+            NextSwitchQueue.clearIfMatches(ctx, forHome, wallpaperId);
         }
         return applied;
     }
@@ -322,6 +386,11 @@ public class Switcher {
                                      boolean countShown) {
         // 结算被切走的那张要先留住指针：下一行马上把它覆盖成新图
         String outgoing = getCurrent(ctx, libId, forHome);
+        // 桌面切走前：亮度面板里还有没落盘的值就先写回「面板打开时记下的那张」并收掉面板，
+        // 不能等指针覆盖后再存（那样会把旧图的亮度记到新图上）。没有打开面板时是空操作
+        if (forHome) {
+            WallpaperBrightness.beforeHomeSwitch(ctx);
+        }
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putString(progressBase(libId, forHome) + "_current", wallpaperId).apply();
         boolean applied;
@@ -832,13 +901,14 @@ public class Switcher {
         }
         // 先落账再切：引擎可见回调可能连着来，挡住并发的第二次
         prefs.edit().putLong(KEY_LAST_RETURN_SWITCH, now).apply();
-        boolean ok = next(ctx, libId, true);
+        boolean ok = nextAuto(ctx, libId, true);
         if (ok) {
             // 与定时切换同一口径记日志（无承诺触发时刻，传 -1 只写「距上张走了多少分」）
-            LibraryStore.Library lib = LibraryStore.get(ctx, libId);
+            LibraryStore.Library lib = LibraryStore.slotLib(ctx, true);
+            String logLibId = lib == null ? libId : lib.id;
             String detail = ctx.getString(R.string.log_detail_scope,
                     ctx.getString(R.string.scope_home), lib == null || lib.name == null ? "" : lib.name);
-            SwitchLog.recordAuto(ctx, true, detail, -1L, getCurrent(ctx, libId, true), libId);
+            SwitchLog.recordAuto(ctx, true, detail, -1L, getCurrent(ctx, logLibId, true), logLibId);
         }
         return ok;
     }
@@ -891,13 +961,14 @@ public class Switcher {
         if (last > 0L && now - last < eventMinGapMinutes(ctx, false) * 60_000L) {
             return false;
         }
-        boolean ok = next(ctx, libId, false);
+        boolean ok = nextAuto(ctx, libId, false);
         if (ok) {
             prefs.edit().putLong(KEY_LAST_SCREEN_OFF_SWITCH, now).apply();
-            LibraryStore.Library lib = LibraryStore.get(ctx, libId);
+            LibraryStore.Library lib = LibraryStore.slotLib(ctx, false);
+            String logLibId = lib == null ? libId : lib.id;
             String detail = ctx.getString(R.string.log_detail_scope,
                     ctx.getString(R.string.scope_lock), lib == null || lib.name == null ? "" : lib.name);
-            SwitchLog.recordAuto(ctx, false, detail, -1L, getCurrent(ctx, libId, false), libId);
+            SwitchLog.recordAuto(ctx, false, detail, -1L, getCurrent(ctx, logLibId, false), logLibId);
         }
         return ok;
     }

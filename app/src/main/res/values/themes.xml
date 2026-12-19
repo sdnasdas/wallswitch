@@ -253,6 +253,17 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
+    <!-- 壁纸亮度面板：全屏透明，透出桌面当前壁纸实时看压暗效果；不要系统 dim，
+         底部只浮一条深色滑杆卡片，点空白或返回关闭 -->
+    <style name="BrightnessPanelTheme" parent="AppTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
     <!-- 壁纸列表缩略图的圆角外形 -->
     <style name="RoundedThumb">
         <item name="cornerFamily">rounded</item>

@@ -222,6 +222,50 @@
                 app:backgroundTint="@color/edit_float_bg"
                 app:rippleColor="#33FFFFFF" />
 
+            <!-- 壁纸亮度：拖动只改取景预览（CropView 与实景预览同步压暗），确认保存时写 library.json -->
+            <LinearLayout
+                android:id="@+id/edit_brightness_bar"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/bg_brightness_bar"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="14dp"
+                android:paddingEnd="10dp">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_notif_brightness"
+                    app:tint="@android:color/white" />
+
+                <SeekBar
+                    android:id="@+id/edit_brightness_slider"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/brightness_title"
+                    android:max="80"
+                    android:progress="80"
+                    android:progressBackgroundTint="#4DFFFFFF"
+                    android:progressTint="@android:color/white"
+                    android:splitTrack="false"
+                    android:thumbTint="@android:color/white" />
+
+                <TextView
+                    android:id="@+id/edit_brightness_percent"
+                    android:layout_width="44dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:maxLines="1"
+                    android:textColor="@android:color/white"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

@@ -340,6 +340,21 @@
                 android:textColor="@color/image_ink_dim"
                 android:textSize="13sp" />
         </LinearLayout>
+
+        <!-- 「下一张」预约（到期后切换）：有预约才显示，点按弹取消确认 -->
+        <TextView
+            android:id="@+id/tv_stage_queue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:maxLines="1"
+            android:textColor="@color/image_ink_dim"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- 首次使用引导：单步卡，浮在空白底上（没有库，所以不放控制键与「⋯」） -->

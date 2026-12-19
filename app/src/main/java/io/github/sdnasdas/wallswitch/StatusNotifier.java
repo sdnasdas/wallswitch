@@ -97,6 +97,8 @@ public class StatusNotifier {
     private static final int REQ_SCOPE = 4;
     // 「一键设置」那颗开关：钉与撤共用这一个号（动作在点击时现读，见 NotifActionReceiver）
     private static final int REQ_PIN = 5;
+    // 第一行右端的「壁纸亮度」入口：直接拉起透明面板 Activity（不走广播，避免后台拉起被拦）
+    private static final int REQ_BRIGHTNESS = 6;
     // 切换中那张封面糊完之后的长边像素：40dp 的显示尺寸用得上 96px 就够用
     private static final int FROST_PX = 96;
 
@@ -270,9 +272,33 @@ public class StatusNotifier {
         views.setOnClickPendingIntent(R.id.notif_next,
                 keyPending(ctx, busy, REQ_NEXT, NotifActionReceiver.ACTION_NEXT));
         bindOneTap(ctx, views, busy);
+        bindBrightness(ctx, views, forHome, busy);
         bindTemperature(ctx, views);
         bindThermalLevel(ctx, views);
         return views;
+    }
+
+    /**
+     * 第一行右端的「壁纸亮度」入口：只对桌面且引擎已激活显示（这次只做桌面；锁屏面/未激活时 GONE，
+     * 免得点开一个看不到实时效果的面板）。busy 时和其他键一样传 null 锁掉点击。
+     */
+    private static void bindBrightness(Context ctx, RemoteViews views, boolean forHome, boolean busy) {
+        if (!forHome || !WallSwitchService.isActive(ctx)) {
+            views.setViewVisibility(R.id.notif_brightness, View.GONE);
+            return;
+        }
+        views.setViewVisibility(R.id.notif_brightness, View.VISIBLE);
+        views.setInt(R.id.notif_brightness, "setColorFilter",
+                ctx.getColor(busy ? R.color.text_secondary : R.color.text_primary));
+        PendingIntent pending = null;
+        if (!busy) {
+            Intent intent = new Intent(ctx, BrightnessActivity.class);
+            // taskAffinity 留空（manifest）+ NEW_TASK：不把 MainActivity 顶上来，关掉面板就回桌面
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            pending = PendingIntent.getActivity(ctx, REQ_BRIGHTNESS, intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        }
+        views.setOnClickPendingIntent(R.id.notif_brightness, pending);
     }
 
     /**

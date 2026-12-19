@@ -2,6 +2,7 @@ package io.github.sdnasdas.wallswitch;
 
 import android.app.KeyguardManager;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.provider.Settings;
@@ -15,22 +16,24 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 /**
- * 桌面实景取景模式的悬浮层，三扇窗：
+ * 桌面实景取景模式的悬浮层，四扇窗：
  *
  * <ul>
  *   <li>整屏拦截层：只在「编辑」打开时接收触摸，单指拖动平移、双指捏合缩放；关掉后不接收触摸，
  *       桌面恢复原样——翻页、点应用、后台界面都能正常用。</li>
  *   <li>左下控件窗：铅笔开关（打开 / 关闭编辑）+ 撤销并返回。</li>
  *   <li>右下控件窗：应用。</li>
+ *   <li>顶部亮度条：太阳图标 + 滑杆 + 百分比，拖动实时改实景预览的壁纸亮度（只改取景页会话，返回后确认保存）。</li>
  * </ul>
  *
- * <p>两扇控件窗始终能点，所以即使编辑开着、后台界面被拦截层盖住，把铅笔关掉就能正常操作。
+ * <p>控件窗始终能点，所以即使编辑开着、后台界面被拦截层盖住，把铅笔关掉就能正常操作。
  */
 final class HomePreviewRemote {
     /** 两个胶囊整体往上抬 1cm（约 63dp），给桌面底部的图标和手势区让位。 */
@@ -46,9 +49,13 @@ final class HomePreviewRemote {
     private final TextView right;
     private final WindowManager.LayoutParams rightParams;
     private final ImageView pencil;
+    private final LinearLayout brightnessBar;
+    private final WindowManager.LayoutParams brightnessParams;
+    private final TextView brightnessValue;
     private int insetLeft;
     private int insetRight;
     private int insetBottom;
+    private int insetTop;
     private boolean attached;
     private boolean editing;
 
@@ -91,12 +98,65 @@ final class HomePreviewRemote {
         right.setBackground(background(this.context.getColor(R.color.nav_selected_icon), 24));
         right.setTextColor(0xFFF5F5F5);
         rightParams = overlay(WindowManager.LayoutParams.WRAP_CONTENT, dp(40), Gravity.BOTTOM | Gravity.END);
+        brightnessBar = new LinearLayout(this.context);
+        brightnessBar.setOrientation(LinearLayout.HORIZONTAL);
+        brightnessBar.setGravity(Gravity.CENTER_VERTICAL);
+        brightnessBar.setBackground(background(0xCC2B2B2B, 22));
+        brightnessBar.setPadding(dp(12), 0, dp(10), 0);
+        ImageView sun = new ImageView(this.context);
+        sun.setImageResource(R.drawable.ic_notif_brightness);
+        sun.setColorFilter(0xFFF5F5F5);
+        sun.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        brightnessBar.addView(sun, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        SeekBar slider = new SeekBar(this.context);
+        slider.setMax(80);
+        slider.setSplitTrack(false);
+        slider.setProgressTintList(ColorStateList.valueOf(0xFFFFFFFF));
+        slider.setProgressBackgroundTintList(ColorStateList.valueOf(0x4DFFFFFF));
+        slider.setThumbTintList(ColorStateList.valueOf(0xFFFFFFFF));
+        slider.setContentDescription(this.context.getString(R.string.brightness_title));
+        int initialPct = Math.round(WallpaperStore.normalizeBrightness(host.brightness()) * 100f);
+        slider.setProgress(Math.max(0, Math.min(80, initialPct - 20)));
+        LinearLayout.LayoutParams sliderLp = new LinearLayout.LayoutParams(dp(110), dp(36));
+        sliderLp.leftMargin = dp(4);
+        brightnessBar.addView(slider, sliderLp);
+        brightnessValue = new TextView(this.context);
+        brightnessValue.setTextColor(0xFFF5F5F5);
+        brightnessValue.setTextSize(12);
+        brightnessValue.setGravity(Gravity.CENTER);
+        brightnessValue.setMaxLines(1);
+        brightnessValue.setText(this.context.getString(R.string.brightness_percent, initialPct));
+        LinearLayout.LayoutParams valueLp = new LinearLayout.LayoutParams(dp(42),
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        valueLp.leftMargin = dp(2);
+        brightnessBar.addView(brightnessValue, valueLp);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int pct = 20 + progress;
+                brightnessValue.setText(context.getString(R.string.brightness_percent, pct));
+                if (fromUser) {
+                    host.setBrightness(pct / 100f);
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+        brightnessParams = overlay(WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         stylePencil();
         ViewCompat.setOnApplyWindowInsetsListener(surface, (v, insets) -> {
             androidx.core.graphics.Insets safe = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             insetLeft = safe.left;
             insetRight = safe.right;
+            insetTop = safe.top;
             insetBottom = safe.bottom;
             layoutControls();
             return insets;
@@ -123,6 +183,7 @@ final class HomePreviewRemote {
             windows.addView(surface, surfaceParams);
             windows.addView(left, leftParams);
             windows.addView(right, rightParams);
+            windows.addView(brightnessBar, brightnessParams);
             layoutControls();
         } catch (WindowManager.BadTokenException | SecurityException e) {
             dismiss();
@@ -138,6 +199,7 @@ final class HomePreviewRemote {
         removeQuietly(surface);
         removeQuietly(left);
         removeQuietly(right);
+        removeQuietly(brightnessBar);
     }
 
     private void removeQuietly(View view) {
@@ -167,9 +229,11 @@ final class HomePreviewRemote {
         leftParams.y = insetBottom + dp(12) + dp(LIFT_DP);
         rightParams.x = insetRight + dp(12);
         rightParams.y = insetBottom + dp(12) + dp(LIFT_DP);
+        brightnessParams.y = insetTop + dp(10);
         if (attached) {
             windows.updateViewLayout(left, leftParams);
             windows.updateViewLayout(right, rightParams);
+            windows.updateViewLayout(brightnessBar, brightnessParams);
         }
     }
 

@@ -33,6 +33,18 @@
             android:layout_gravity="top|start"
             android:visibility="gone" />
 
+        <!-- 实况播放时的亮度压暗层：TextureView 不支持 ColorFilter，只能在它上面叠一层同样大小的黑纱，
+             alpha = 1 - 壁纸亮度；尺寸/位置由 LivePlayerController 跟着播放层一起摆 -->
+        <View
+            android:id="@+id/live_dim"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_gravity="top|start"
+            android:background="#FF000000"
+            android:clickable="false"
+            android:focusable="false"
+            android:visibility="gone" />
+
         <!-- 桌面图标预览浮层（与裁剪页同一个控件、同一张全局底图）：单击画面开关。
              开着时顶栏、底栏与系统栏都收起，整屏就是「这张上桌面后的样子」；不拦截触摸，照样能左右翻 -->
         <io.github.sdnasdas.wallswitch.LauncherPreviewOverlay

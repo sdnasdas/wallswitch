@@ -134,6 +134,10 @@ public class WallSwitchService extends GLWallpaperService {
     /** 活着的引擎实例（系统可能同时存在预览引擎与正式引擎，通知时全部刷新）。 */
     private static final List<WallEngine> ENGINES = new CopyOnWriteArrayList<>();
 
+    /** 亮度实时预览：拖动时按目标壁纸 id 临时覆盖当前画面亮度；null 表示不在预览。 */
+    private static volatile String brightnessPreviewId;
+    private static volatile float brightnessPreviewValue = 1f;
+
     /**
      * 上一次看到的深浅色档（进程内共享，多个 Engine 也只刷一次）。
      * 用途见 {@link WallEngine#onConfigurationChanged}：深浅色翻档时重发小组件与常驻通知。
@@ -192,6 +196,24 @@ public class WallSwitchService extends GLWallpaperService {
         for (WallEngine engine : ENGINES) {
             engine.scheduleDraw(true);
         }
+    }
+
+    /**
+     * 亮度面板拖动时的实时预览：只改正在显示目标壁纸那个引擎的 uniform（不重新解码/上传纹理）。
+     * 目标 id 没写进预览时，正在显示别的壁纸的引擎不受影响；之后的任何重绘也按预览值画。
+     */
+    static void setBrightnessPreview(String id, float value) {
+        brightnessPreviewId = id;
+        brightnessPreviewValue = value;
+        for (WallEngine engine : ENGINES) {
+            engine.applyBrightnessPreview(id, value);
+        }
+    }
+
+    /** 结束亮度预览（面板关闭/切换前）：后续按 library.json 里保存的亮度画。 */
+    static void clearBrightnessPreview() {
+        brightnessPreviewId = null;
+        brightnessPreviewValue = 1f;
     }
 
     /**
@@ -522,7 +544,7 @@ public class WallSwitchService extends GLWallpaperService {
             setRenderMode(RENDERMODE_WHEN_DIRTY);
             // 预览期间引擎被系统重建：新引擎也得接着画预览，不能闪回原壁纸
             previewApplied = HomePreview.bitmap();
-            renderer.setPreview(previewApplied, HomePreview.rect());
+            renderer.setPreview(previewApplied, HomePreview.rect(), HomePreview.brightness());
             requestRender();
             // 「按住播放」需要桌面上的按下事件。壁纸引擎默认收不到触摸，必须显式开；
             // 开了之后事件走公开的 onTouchEvent（框架内部那个 onSurfaceEvent 不是可覆写的钩子，
@@ -615,7 +637,7 @@ public class WallSwitchService extends GLWallpaperService {
                     stopMotion();
                 }
             }
-            r.setPreview(bmp, HomePreview.rect());
+            r.setPreview(bmp, HomePreview.rect(), HomePreview.brightness());
         }
 
         /** 按当前这一档接上或断开实况（设置页改完立刻调，不用等下一次重绘）。 */
@@ -839,6 +861,7 @@ public class WallSwitchService extends GLWallpaperService {
             Context ctx = WallSwitchService.this;
             LibraryStore.Library lib = LibraryStore.slotLib(ctx, true);
             String key = null;
+            float brightness = 1f;
             Bitmap fresh = null;
             if (lib != null) {
                 String id = Switcher.getCurrent(ctx, lib.id, true);
@@ -881,6 +904,8 @@ public class WallSwitchService extends GLWallpaperService {
                     if (!fromFallback) {
                         autoAdvanceFails = 0;
                     }
+                    // 壁纸显示亮度：面板开着时用实时预览值，否则读 library.json 的保存值
+                    brightness = effectiveBrightness(ctx, id);
                     // 缓存 key：壁纸内容 + 目标尺寸（尺寸变化即重新解码）
                     key = id + "#" + w + "x" + h;
                     if (key.equals(cachedKey) && cachedBitmap != null && !cachedBitmap.isRecycled()) {
@@ -890,9 +915,10 @@ public class WallSwitchService extends GLWallpaperService {
                         flushPerfStatsRateLimited(ctx, NORMAL_FLUSH_INTERVAL_MS);
                         if (!key.equals(uploadedKey)) {
                             // 纹理不在了（Surface 重建/恢复可见后的重放）：从缓存直接上传，零解码
-                            uploadToRenderer(cachedBitmap, null, null, false, key);
+                            uploadToRenderer(cachedBitmap, null, null, false, key, brightness);
                         } else {
-                            // 内容与纹理都已就位：RENDERMODE_WHEN_DIRTY 下只需标脏，零成本
+                            // 内容与纹理都已就位：只同步亮度并标脏（RENDERMODE_WHEN_DIRTY 下零成本）
+                            applyBrightness(brightness);
                             requestRender();
                         }
                         return;
@@ -930,16 +956,43 @@ public class WallSwitchService extends GLWallpaperService {
             cachedBitmap = fresh;
             cachedKey = key;
             // 旧位图可能仍被前一个排队中的 GL 上传任务引用，延后到后一个上传事件完成后回收。
-            uploadToRenderer(fresh, old, fromBlur, animate, key);
+            uploadToRenderer(fresh, old, fromBlur, animate, key, brightness);
             // 正常解码后落盘：纹理上传次数 ≈ 切换次数是 GL 引擎健康的核心判据
             flushPerfStats(ctx);
         }
 
+        /** 面板拖动实时改亮度：只作用于当前确实在显示目标 id 的引擎，别的引擎不动。 */
+        private void applyBrightnessPreview(String id, float value) {
+            WallpaperRenderer r = renderer;
+            String shown = uploadedKey;
+            if (r == null || shown == null || id == null || !shown.startsWith(id + "#")) {
+                return;
+            }
+            r.setBrightness(value);
+        }
+
+        /** 同步面板/保存后的亮度到当前渲染器（不重传纹理）。 */
+        private void applyBrightness(float value) {
+            WallpaperRenderer r = renderer;
+            if (r != null) {
+                r.setBrightness(value);
+            }
+        }
+
+        /** 当前这张的有效亮度：面板预览优先，否则按 library.json 的保存值。 */
+        private float effectiveBrightness(Context ctx, String id) {
+            String previewId = brightnessPreviewId;
+            if (previewId != null && previewId.equals(id)) {
+                return brightnessPreviewValue;
+            }
+            return WallpaperStore.brightnessOf(ctx, id);
+        }
+
         /** 经 queueEvent 在 GL 线程上传纹理（过渡动画由渲染器驱动，引擎不再 sleep 逐帧）。 */
         private void uploadToRenderer(Bitmap bmp, Bitmap previous, Bitmap blurred,
-                                      boolean animate, String key) {
+                                      boolean animate, String key, float brightness) {
             queueEvent(() -> {
-                boolean shown = renderer.setImage(bmp, blurred, animate);
+                boolean shown = renderer.setImage(bmp, blurred, animate, brightness);
                 // blurred 是一次性素材：上传完成（或因不可见被跳过）后即可回收
                 if (blurred != null && !blurred.isRecycled()) {
                     blurred.recycle();
@@ -949,6 +1002,13 @@ public class WallSwitchService extends GLWallpaperService {
                     previous.recycle();
                 }
                 uploadedKey = shown ? key : null;
+                // 解码/上传期间面板可能又拖过：以最新的预览值为准（否则这张会上传成开始解码那一刻的旧亮度）
+                if (shown) {
+                    String previewId = brightnessPreviewId;
+                    if (previewId != null && key.startsWith(previewId + "#")) {
+                        renderer.setBrightness(brightnessPreviewValue);
+                    }
+                }
             });
         }
 

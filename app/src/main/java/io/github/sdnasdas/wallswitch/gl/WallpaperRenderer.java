@@ -68,9 +68,12 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
             "precision mediump float;\n"
             + "uniform sampler2D uTexture;\n"
             + "uniform float uAlpha;\n"
+            + "uniform float uBrightness;\n"
             + "varying vec2 vTexCoord;\n"
             + "void main() {\n"
-            + "  gl_FragColor = texture2D(uTexture, vTexCoord) * uAlpha;\n"
+            + "  vec4 c = texture2D(uTexture, vTexCoord) * uAlpha;\n"
+            // 壁纸显示亮度只压 RGB，alpha 保持 uAlpha 的过渡混合语义（否则淡入淡出会跟着变透明）
+            + "  gl_FragColor = vec4(c.rgb * uBrightness, c.a);\n"
             + "}\n";
 
     /**
@@ -95,9 +98,12 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
             "#extension GL_OES_EGL_image_external : require\n"
             + "precision mediump float;\n"
             + "uniform samplerExternalOES uTexture;\n"
+            + "uniform float uBrightness;\n"
             + "varying vec2 vTexCoord;\n"
             + "void main() {\n"
-            + "  gl_FragColor = texture2D(uTexture, vTexCoord);\n"
+            + "  vec4 c = texture2D(uTexture, vTexCoord);\n"
+            // 实况与静态图共用同一档壁纸亮度：按住播放/循环播放时也按保存值压暗
+            + "  gl_FragColor = vec4(c.rgb * uBrightness, c.a);\n"
             + "}\n";
 
     /** 实况纹理单独占一个纹理单元，避免和静态纹理（单元 0）互相顶掉绑定。 */
@@ -118,9 +124,11 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
     private static final String PREVIEW_FRAGMENT_SHADER =
             "precision highp float;\n"
             + "uniform sampler2D uTexture;\n"
+            + "uniform float uBrightness;\n"
             + "varying highp vec2 vTexCoord;\n"
             + "void main() {\n"
-            + "  gl_FragColor = texture2D(uTexture, vTexCoord);\n"
+            + "  vec4 c = texture2D(uTexture, vTexCoord);\n"
+            + "  gl_FragColor = vec4(c.rgb * uBrightness, c.a);\n"
             + "}\n";
 
     private final Context appContext;
@@ -140,7 +148,10 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
     private int uTexSpanLoc;
     private int uAlphaLoc;
     private int uTextureLoc;
+    private int uBrightnessLoc;
     private final FloatBuffer quadBuf;
+    /** 壁纸显示亮度（RGB 乘子，1 = 全亮度）：volatile 供面板拖动线程实时改，GL 线程绘制时读。 */
+    private volatile float brightness = 1f;
 
     private int currentTex;
     private int nextTex;
@@ -178,6 +189,7 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
     private int motionUTexCenterLoc;
     private int motionUTexSpanLoc;
     private int motionUTexLoc;
+    private int motionUBrightnessLoc;
     /** 归一化取景框 {left, top, right, bottom}（v 从顶部起算，与原图裁剪矩形同一套），null = 整帧。 */
     private float[] motionRect;
     private final float[] motionMatrix = new float[16];
@@ -205,6 +217,9 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
     private int previewACornerLoc;
     private int previewURectLoc;
     private int previewUTexLoc;
+    private int previewUBrightnessLoc;
+    /** 实景预览的亮度（取景页会话值，拖动时实时变；与正常上屏的 brightness 分开）。 */
+    private volatile float previewBrightness = 1f;
 
     public WallpaperRenderer(Context appContext, Runnable requestRenderHook, Runnable replayHook,
                              Runnable motionCycleHook) {
@@ -223,8 +238,10 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
     /**
      * 上传新图并按需启动过渡。返回 false 表示当前不可见、已跳过
      * （引擎会在恢复可见时经 replayHook 重放，调用方据此决定 blurred 图的回收责任）。
+     * brightness 是这张壁纸的显示亮度（1 = 全亮度），与纹理一起生效；过渡期间新旧层共用这一档——
+     * 切换时直接按新图亮度整屏过渡，用户改动当前壁纸时由 {@link #setBrightness} 实时更新。
      */
-    public boolean setImage(Bitmap bmp, Bitmap blurred, boolean animate) {
+    public boolean setImage(Bitmap bmp, Bitmap blurred, boolean animate, float brightness) {
         // 静态画面一旦被设置，实况就让位：两套画面抢同一帧缓冲没有意义
         stopMotion();
         if (!visible || bmp == null || bmp.isRecycled()) {
@@ -272,8 +289,29 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
                 return false;
             }
         }
+        this.brightness = clampBrightness(brightness);
         requestRenderHook.run();
         return true;
+    }
+
+    /**
+     * 任意线程可调：实时改当前画面的壁纸亮度（面板拖动时只改这个 uniform 并请求重绘，
+     * 不重新解码/上传纹理）。停下后由引擎按保存值或预览值再写进来，保持画面不跳。
+     */
+    public void setBrightness(float value) {
+        float next = clampBrightness(value);
+        if (brightness == next) {
+            return;
+        }
+        brightness = next;
+        requestRenderHook.run();
+    }
+
+    private static float clampBrightness(float value) {
+        if (Float.isNaN(value)) {
+            return 1f;
+        }
+        return Math.max(0f, Math.min(1f, value));
     }
 
     /** 任意线程可调：不可见期间 GLThread 本就暂停，这里只挡住恢复可见后的多余请求。 */
@@ -285,9 +323,10 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
     }
 
     // 不可见期间 GL 线程可能暂停，上传与删除留到 onDrawFrame。
-    public void setPreview(Bitmap bmp, float[] rectNorm) {
+    public void setPreview(Bitmap bmp, float[] rectNorm, float brightness) {
         previewRect = rectNorm;
         previewBitmap = bmp;
+        previewBrightness = clampBrightness(brightness);
         requestRenderHook.run();
     }
 
@@ -434,6 +473,7 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
             motionUTexCenterLoc = GLES20.glGetUniformLocation(program, "uTexCenter");
             motionUTexSpanLoc = GLES20.glGetUniformLocation(program, "uTexSpan");
             motionUTexLoc = GLES20.glGetUniformLocation(program, "uTexture");
+            motionUBrightnessLoc = GLES20.glGetUniformLocation(program, "uBrightness");
             return true;
         } catch (Throwable t) {
             // compileShader 编译失败是抛异常来的；实况这条链坏掉不该把 GL 线程带崩
@@ -603,6 +643,7 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
         player.updateTexImage();
         player.getTransformMatrix(motionMatrix);
         GLES20.glUseProgram(motionProgram);
+        GLES20.glUniform1f(motionUBrightnessLoc, brightness);
         quadBuf.position(0);
         GLES20.glVertexAttribPointer(motionACornerLoc, 2, GL10.GL_FLOAT, false, 8, quadBuf);
         GLES20.glEnableVertexAttribArray(motionACornerLoc);
@@ -649,6 +690,7 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
             return;
         }
         GLES20.glUseProgram(program);
+        GLES20.glUniform1f(uBrightnessLoc, brightness);
         quadBuf.position(0);
         GLES20.glVertexAttribPointer(aCornerLoc, 2, GL10.GL_FLOAT, false, 8, quadBuf);
         GLES20.glEnableVertexAttribArray(aCornerLoc);
@@ -741,6 +783,7 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
         GLES20.glClearColor(0x1A / 255f, 0x1A / 255f, 0x1A / 255f, 1f);
         GLES20.glClear(GL10.GL_COLOR_BUFFER_BIT);
         GLES20.glUseProgram(previewProgram);
+        GLES20.glUniform1f(previewUBrightnessLoc, previewBrightness);
         quadBuf.position(0);
         GLES20.glVertexAttribPointer(previewACornerLoc, 2, GL10.GL_FLOAT, false, 8, quadBuf);
         GLES20.glEnableVertexAttribArray(previewACornerLoc);
@@ -805,6 +848,7 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
             previewACornerLoc = GLES20.glGetAttribLocation(built, "aCorner");
             previewURectLoc = GLES20.glGetUniformLocation(built, "uRect");
             previewUTexLoc = GLES20.glGetUniformLocation(built, "uTexture");
+            previewUBrightnessLoc = GLES20.glGetUniformLocation(built, "uBrightness");
             return true;
         } catch (Throwable t) {
             // 预览这条链坏掉只是预览不出来，不能把 GL 线程带崩
@@ -869,6 +913,7 @@ public class WallpaperRenderer implements GLSurfaceView.Renderer {
         uTexSpanLoc = GLES20.glGetUniformLocation(program, "uTexSpan");
         uAlphaLoc = GLES20.glGetUniformLocation(program, "uAlpha");
         uTextureLoc = GLES20.glGetUniformLocation(program, "uTexture");
+        uBrightnessLoc = GLES20.glGetUniformLocation(program, "uBrightness");
     }
 
     private static int compileShader(int type, String src) {

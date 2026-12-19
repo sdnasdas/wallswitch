@@ -27,6 +27,10 @@ public class CropView extends View {
     private final Matrix matrix = new Matrix();
     /** 绘制画笔：必须开双线性过滤 —— 传 null 的 Paint 等于最近邻缩放，预览与导出都会明显锯齿。 */
     private final Paint drawPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+    /** 导出专用画笔：不带亮度滤镜（亮度是显示属性，不能烘进成品图）。 */
+    private final Paint exportPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+    /** 取景预览的显示亮度（只影响 onDraw，不影响 export / 区域解码导出的像素）。 */
+    private float brightness = 1f;
     private float minScale = 1f;
     private float maxScale = 1f;
     // 矩阵是否已按当前位图与视图尺寸初始化过。
@@ -74,6 +78,16 @@ public class CropView extends View {
         resetLayout();
         // 尺寸可能已经就绪但位图是后到的，主动走一次布局，保证 resetLayout 能拿到有效尺寸
         requestLayout();
+        invalidate();
+    }
+
+    /** 设置取景预览的显示亮度（20%~100%，1 = 原样）；只改画面压暗，不影响导出像素。 */
+    public void setBrightness(float value) {
+        float next = WallpaperStore.normalizeBrightness(value);
+        if (brightness == next) {
+            return;
+        }
+        brightness = next;
         invalidate();
     }
 
@@ -255,6 +269,7 @@ public class CropView extends View {
         // 兜底：不论什么原因导致矩阵没初始化，在真正绘制前补上，
         // 否则会出现「图片不铺满 + 捏合无反应 + 导出等于原图」这种静默失效
         ensureMatrixReady();
+        drawPaint.setColorFilter(BrightnessFilter.colorFilter(brightness));
         canvas.drawBitmap(bitmap, matrix, drawPaint);
     }
 
@@ -403,7 +418,7 @@ public class CropView extends View {
         Matrix drawMatrix = new Matrix();
         drawMatrix.setTranslate(-src.left, -src.top);
         drawMatrix.postScale(outScale, outScale);
-        canvas.drawBitmap(bitmap, drawMatrix, drawPaint);
+        canvas.drawBitmap(bitmap, drawMatrix, exportPaint);
         return result;
     }
 }

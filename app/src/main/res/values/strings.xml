@@ -502,6 +502,12 @@
     <!-- 那颗开关占掉的是原来显示壁纸标题的一行；无障碍朗读把两个含义都说一遍，屏幕上没有额外文字可看 -->
     <string name="notif_switch_desc">一键设置：点这里把「此刻」页指定的那张同时钉到桌面和锁屏；钮在右边时点这里退回</string>
     <string name="notif_cover_desc">当前壁纸封面</string>
+    <!-- 壁纸亮度：属性存 library.json 的 brightness，只压暗桌面 GL 画面本身，不动系统背光 -->
+    <string name="notif_brightness_desc">壁纸亮度：无级调节当前桌面壁纸的画面亮度</string>
+    <string name="brightness_title">壁纸亮度</string>
+    <string name="brightness_percent">%1$d%%</string>
+    <string name="brightness_unavailable">桌面还没有正在显示的壁纸（需先启用动态壁纸引擎）</string>
+    <string name="brightness_save_failed">亮度保存失败，请重试</string>
     <string name="notify_status_next">下次切换</string>
     <!-- 预计下次切换时间（静态显示，不走秒：走秒每秒唤醒 SystemUI/桌面，真机实测是持续发热源）。
          长句给小组件，短句给常驻通知——通知里它和「库名 · 模式 · 每 X」挤在同一行，长了会被挤掉 -->
@@ -646,6 +652,14 @@
     <!-- 事件档没有「下次几点」：这一行直说下次什么时候换（v3.170） -->
     <string name="now_next_return">下次回桌面时</string>
     <string name="now_next_screen_off">下次灭屏时</string>
+    <!-- 「下一张」预约（到期后切换）：此刻页倒计时行下方显示，点按可取消 -->
+    <string name="now_queue_line">下一张：已预约「%1$s」的一张 · 点按取消</string>
+    <string name="queue_lib_missing">已删除的壁纸库</string>
+    <string name="queue_cancel_title">取消「下一张」预约？</string>
+    <string name="queue_cancel_message">取消后，这一面到期时会按正常规则切换，不再切到预约的那张壁纸。</string>
+    <string name="queue_cancel_confirm">取消预约</string>
+    <string name="queue_keep">保留</string>
+    <string name="queue_cancelled">已取消下一张预约</string>
     <string name="pinned_pick">选一张</string>
     <string name="pinned_clear">清除</string>
     <!-- 首次使用三步引导：单步卡，当前步 = 第一个还没做完的步 -->
@@ -730,6 +744,7 @@
     <string name="info_tone">浅色 / 深色</string>
     <string name="info_tone_light">浅色壁纸</string>
     <string name="info_tone_dark">深色壁纸</string>
+    <string name="info_brightness">壁纸亮度</string>
     <string name="info_night_off">夜间禁用</string>
     <string name="info_libs">所在的库</string>
     <string name="info_in_use">正在使用</string>

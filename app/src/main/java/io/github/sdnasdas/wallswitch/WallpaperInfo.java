@@ -42,6 +42,8 @@ final class WallpaperInfo {
     float liveFps;
     // ---- 其它 ----
     int bright = -1;
+    /** 用户调的显示亮度（20%~100%，默认 100% 全亮度），与上面分析出的画面平均亮度 bright 不是一回事。 */
+    float brightness = 1f;
     boolean nightOff;
     final List<String> libNames = new ArrayList<>();
     String inUse;
@@ -86,6 +88,7 @@ final class WallpaperInfo {
         // 存量老条目没算过亮度：在一份副本上现算，不去改缓存里那条共享的条目
         WallpaperStore.probeBrightness(ctx, probe);
         info.bright = probe.bright;
+        info.brightness = WallpaperStore.normalizeBrightness(item.brightness);
         info.nightOff = item.nightOff;
         for (String libId : item.libIds) {
             LibraryStore.Library lib = LibraryStore.get(ctx, libId);

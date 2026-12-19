@@ -239,6 +239,7 @@ public class StageGlassView extends LinearLayout {
         if (blur == null || blur.isRecycled() || stage == null) {
             return;
         }
+        blurPaint.setColorFilter(BrightnessFilter.colorFilter(backdrop.brightness));
         int stageWidth = stage.getWidth();
         int stageHeight = stage.getHeight();
         if (stageWidth <= 0 || stageHeight <= 0) {
@@ -265,6 +266,7 @@ public class StageGlassView extends LinearLayout {
         blurPaint.setShader(shader);
         canvas.drawRoundRect(bounds, radius, radius, blurPaint);
         blurPaint.setShader(null);
+        blurPaint.setColorFilter(null);
     }
 
     private float dp(float value) {

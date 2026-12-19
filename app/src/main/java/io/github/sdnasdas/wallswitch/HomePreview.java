@@ -24,6 +24,10 @@ final class HomePreview {
         void zoomBy(float factor);
         void restoreEntryFrame();
         void returnToEditor();
+        /** 裁剪页本次编辑的亮度（20%~100%），进实景预览时一起带过来。 */
+        float brightness();
+        /** 实景预览悬浮控件上调了亮度：写回裁剪页会话（不直接落盘，等确认保存）。 */
+        void setBrightness(float value);
     }
 
     private static final int NOTIFY_ID = 1700;
@@ -32,6 +36,7 @@ final class HomePreview {
     private static final Set<Object> VISIBLE_ENGINES = new HashSet<>();
     private static volatile Bitmap bitmap;
     private static volatile float[] rect;
+    private static volatile float brightness = 1f;
     private static Host owner;
     private static HomePreviewRemote remote;
     private static Context context;
@@ -52,16 +57,21 @@ final class HomePreview {
         return rect;
     }
 
+    static float brightness() {
+        return brightness;
+    }
+
     static boolean isOwnedBy(Host host) {
         return host != null && owner == host;
     }
 
-    static void start(Context ctx, Host host, Bitmap bmp, float[] normRect,
+    static void start(Context ctx, Host host, Bitmap bmp, float[] normRect, float brightnessValue,
                       boolean withRemote, Intent returnIntent) {
         stop();
         context = ctx.getApplicationContext();
         owner = host;
         rect = normRect;
+        brightness = WallpaperStore.normalizeBrightness(brightnessValue);
         // 会话独享位图，不借 CropView 那张；GL 线程读完后由 GC 回收，不跨线程 recycle。
         bitmap = bmp;
         if (withRemote) {
@@ -87,6 +97,19 @@ final class HomePreview {
         WallSwitchService.notifyPreviewChanged();
     }
 
+    /** 实景预览里调亮度：只改引擎预览着色器的 uniform 并重绘，不重解码。 */
+    static void updateBrightness(float value) {
+        if (bitmap == null) {
+            return;
+        }
+        float normalized = WallpaperStore.normalizeBrightness(value);
+        if (brightness == normalized) {
+            return;
+        }
+        brightness = normalized;
+        WallSwitchService.notifyPreviewChanged();
+    }
+
     static void stop() {
         if (remote != null) {
             remote.dismiss();
@@ -104,6 +127,7 @@ final class HomePreview {
         owner = null;
         bitmap = null;
         rect = null;
+        brightness = 1f;
         if (wasActive) {
             WallSwitchService.notifyPreviewChanged();
         }

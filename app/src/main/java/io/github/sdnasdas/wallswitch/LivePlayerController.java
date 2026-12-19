@@ -28,6 +28,7 @@ final class LivePlayerController {
 
     private final MainActivity a;
     private TextureView liveView;
+    private View liveDim;
     private MediaPlayer livePlayer;
     private Surface liveSurface;
     // 正在播（或正准备播）的那张；null = 没在播
@@ -66,10 +67,13 @@ final class LivePlayerController {
         boolean loop;
         int left, top, width, height;
         Matrix transform;
+        /** 这张壁纸保存的显示亮度：实况帧也要和静态成品图一样压暗。 */
+        float brightness = 1f;
     }
 
     void setupLiveView() {
         liveView = a.findViewById(R.id.texture_live);
+        liveDim = a.findViewById(R.id.live_dim);
         liveView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(@NonNull SurfaceTexture st, int w, int h) {
@@ -157,8 +161,12 @@ final class LivePlayerController {
         final Context app = a.getApplicationContext();
         final String id = item.id;
         final boolean fill = a.detailPreview;
+        final float brightness = WallpaperStore.normalizeBrightness(item.brightness);
         a.imageLoader.execute(() -> {
             LiveSpec spec = prepareLive(app, id, held, norm, viewW, viewH, fill);
+            if (spec != null) {
+                spec.brightness = brightness;
+            }
             a.runOnUiThread(() -> {
                 if (token != liveToken || a.isDestroyed()) {
                     return;
@@ -278,6 +286,15 @@ final class LivePlayerController {
         lp.topMargin = spec.top;
         liveView.setLayoutParams(lp);
         liveView.setTransform(spec.transform);
+        if (liveDim != null) {
+            android.widget.FrameLayout.LayoutParams dimLp =
+                    new android.widget.FrameLayout.LayoutParams(spec.width, spec.height);
+            dimLp.leftMargin = spec.left;
+            dimLp.topMargin = spec.top;
+            liveDim.setLayoutParams(dimLp);
+            liveDim.setAlpha(1f - spec.brightness);
+            liveDim.setVisibility(spec.brightness < 0.999f ? View.VISIBLE : View.GONE);
+        }
         // 首帧出来前透明：先盖一块黑再出画面会闪
         liveView.setAlpha(0f);
         // TextureView 设成 GONE 并不会销毁它的 SurfaceTexture（只有从窗口上拆下来才销毁），
@@ -355,6 +372,9 @@ final class LivePlayerController {
             liveView.animate().cancel();
             liveView.setAlpha(0f);
             liveView.setVisibility(View.GONE);
+        }
+        if (liveDim != null) {
+            liveDim.setVisibility(View.GONE);
         }
         if (wasPlaying && a.detailToolbar != null) {
             refreshLiveMenu();

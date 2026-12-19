@@ -217,6 +217,8 @@ public class MainActivity extends AppCompatActivity {
     private String stageBlurKey;
     /** 舞台当前绑的那张成品图 id（尺寸变了要按新尺寸重算预模糊底）。 */
     private String stageImageId;
+    /** 当前舞台展示那张的显示亮度（交叉淡入时旧层仍沿用上一张的亮度）。 */
+    private float stageBrightness = 1f;
     /** 「下次切换」那半句相对时间每 30 秒跳一次字，只在页面可见时跑。 */
     private final Handler stageTicker = new Handler(Looper.getMainLooper());
     private final Runnable stageTick = new Runnable() {
@@ -1332,7 +1334,7 @@ public class MainActivity extends AppCompatActivity {
             rows.add(displayRow(item.id, item.title, item.libId, new ArrayList<>(item.libIds),
                     item.srcWidth, item.srcHeight, item.cropLeft, item.cropTop, item.cropRight,
                     item.cropBottom, imageRevision(item.id), imageClearEpoch,
-                    Switcher.inUseWhere(this, item.id), item.favorite));
+                    Switcher.inUseWhere(this, item.id), item.favorite, item.brightness));
         }
         return rows;
     }
@@ -1396,7 +1398,7 @@ public class MainActivity extends AppCompatActivity {
         final View top, bottom, scrimTop, scrimBottom, faceFree, facePro, segHome, segLock,
                 log, more, edit, guide;
         final ImageButton prev, pause, nextBtn;
-        final TextView lib, rule, nextAbs, nextRel;
+        final TextView lib, rule, nextAbs, nextRel, queue;
 
         StageViews(View root) {
             image = root.findViewById(R.id.img_stage);
@@ -1421,6 +1423,7 @@ public class MainActivity extends AppCompatActivity {
             rule = root.findViewById(R.id.tv_stage_rule);
             nextAbs = root.findViewById(R.id.tv_stage_next_abs);
             nextRel = root.findViewById(R.id.tv_stage_next_rel);
+            queue = root.findViewById(R.id.tv_stage_queue);
         }
     }
 
@@ -1511,6 +1514,7 @@ public class MainActivity extends AppCompatActivity {
         stageViews.prev.setOnClickListener(v -> slotSwitchPrev(stageFace()));
         stageViews.pause.setOnClickListener(v -> toggleSlotPause(stageFace()));
         stageViews.nextBtn.setOnClickListener(v -> slotSwitchNow(stageFace()));
+        stageViews.queue.setOnClickListener(v -> showQueueCancelDialog());
         stageViews.guide.findViewById(R.id.btn_guide_go).setOnClickListener(v -> onGuideGo());
         // 舞台尺寸变了（首帧布局、转屏、分屏）避让与预模糊底都要跟着重算
         pageNow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -1551,7 +1555,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /** 两面预览卡重绑（老名字留着：切换、改槽位、改配色之后各处都调它）。 */
-    private void refreshSlotCards() {
+    void refreshSlotCards() {
         bindStage();
     }
 
@@ -1602,14 +1606,17 @@ public class MainActivity extends AppCompatActivity {
         }
         // 整屏展示要按屏幕长边解码（沿用 widthPixels 会把竖图降采样糊掉）
         DisplayMetrics dm = getResources().getDisplayMetrics();
+        float brightness = WallpaperStore.brightnessOf(this, id);
         // 换面 / 换图走交叉淡入：旧图先挪到 fading 那层压着，等新图到位再把它淡出
         boolean cross = !id.equals(stageImageId) && v.image.getDrawable() != null;
         Drawable old = cross ? v.image.getDrawable() : null;
         if (cross) {
+            v.fading.setColorFilter(BrightnessFilter.colorFilter(stageBrightness));
             v.fading.setImageDrawable(old);
         }
         stageImageId = id;
         stageHasImage = true;
+        applyStageBrightness(brightness);
         images.full(v.image, id, "s:", Math.max(dm.widthPixels, dm.heightPixels));
         requestStageBlur(id);
         if (cross) {
@@ -1620,12 +1627,37 @@ public class MainActivity extends AppCompatActivity {
     private void clearStageImage() {
         stageImageId = null;
         stageHasImage = false;
+        stageBrightness = 1f;
         stageViews.fading.animate().cancel();
         stageViews.fading.setVisibility(View.GONE);
+        stageViews.fading.setColorFilter(null);
         stageViews.fading.setImageDrawable(null);
         stageViews.image.setTag(null);
+        stageViews.image.setColorFilter(null);
         stageViews.image.setImageDrawable(null);
+        stageViews.blur.setColorFilter(null);
+        if (stageBackdrop != null) {
+            stageBackdrop.brightness = 1f;
+        }
+        for (StageGlassView glass : stageGlass) {
+            glass.invalidate();
+        }
         requestStageBlur(null);
+    }
+
+    /** 把舞台当前图的亮度滤镜同步到主图、预模糊底与玻璃控件（只压暗画面，不压暗文字/控件）。 */
+    private void applyStageBrightness(float brightness) {
+        stageBrightness = WallpaperStore.normalizeBrightness(brightness);
+        if (stageViews != null) {
+            BrightnessFilter.apply(stageViews.image, stageBrightness);
+            BrightnessFilter.apply(stageViews.blur, stageBrightness);
+        }
+        if (stageBackdrop != null) {
+            stageBackdrop.brightness = stageBrightness;
+            for (StageGlassView glass : stageGlass) {
+                glass.invalidate();
+            }
+        }
     }
 
     /** 交叉淡入：等新图到位（最多等 600ms）后把旧图层淡出，手感跟桌面换壁纸一致。 */
@@ -1745,6 +1777,36 @@ public class MainActivity extends AppCompatActivity {
         stageViews.nextAbs.setText(abs);
         stageViews.nextRel.setText(rel == null ? "" : rel);
         stageViews.nextRel.setVisibility(rel == null ? View.GONE : View.VISIBLE);
+        NextSwitchQueue.Entry queued = NextSwitchQueue.get(this, forHome);
+        if (queued != null) {
+            LibraryStore.Library queuedLib = LibraryStore.get(this, queued.libId);
+            stageViews.queue.setText(getString(R.string.now_queue_line,
+                    queuedLib == null || queuedLib.name == null
+                            ? getString(R.string.queue_lib_missing) : queuedLib.name));
+            stageViews.queue.setVisibility(View.VISIBLE);
+        } else {
+            stageViews.queue.setVisibility(View.GONE);
+        }
+    }
+
+    /** 此刻页「下一张」状态行点了之后：确认取消这一面的预约。 */
+    private void showQueueCancelDialog() {
+        final boolean forHome = stageFace();
+        NextSwitchQueue.Entry queued = NextSwitchQueue.get(this, forHome);
+        if (queued == null) {
+            bindNextLine(forHome);
+            return;
+        }
+        new AppAlertDialogBuilder(this)
+                .setTitle(R.string.queue_cancel_title)
+                .setMessage(R.string.queue_cancel_message)
+                .setPositiveButton(R.string.queue_cancel_confirm, (d, w) -> {
+                    NextSwitchQueue.clear(this, forHome);
+                    bindNextLine(forHome);
+                    Toast.makeText(this, R.string.queue_cancelled, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(R.string.queue_keep, null)
+                .show();
     }
 
     /** 距下次切换还有多久：即将切换 / N 分钟 / N 小时 / N 小时 M 分。 */
@@ -1825,7 +1887,9 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         stageBackdrop.bitmap = blur;
+        stageBackdrop.brightness = stageBrightness;
         stageViews.blur.setImageBitmap(blur);
+        BrightnessFilter.apply(stageViews.blur, stageBrightness);
         for (StageGlassView glass : stageGlass) {
             glass.invalidate();
         }
@@ -2140,22 +2204,11 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             final String libId = quickLibId;
-            CharSequence[] targets = getResources().getTextArray(R.array.design_apply_targets);
-            new AppAlertDialogBuilder(this)
-                    .setTitle(R.string.design_quick_set_apply)
-                    .setItems(targets, (dialog, which) -> {
-                        boolean home = which != 1;
-                        boolean lock = which != 0;
-                        if (settingWallpaper || !ensureTakeoverForScope(home)) {
-                            return;
-                        }
-                        sheet.dismiss();
-                        CharSequence scope = home && lock
-                                ? getString(R.string.design_scope_both) : targets[which];
-                        actions.confirmApplyScope(item, libId, home, lock, scope);
-                    })
-                    .setNegativeButton(R.string.cancel, null)
-                    .show();
+            if (libId == null) {
+                return;
+            }
+            sheet.dismiss();
+            actions.showSetWallpaperDialog(item, libId);
         });
 
         sheet.setOnDismissListener(d -> {
@@ -4393,12 +4446,16 @@ public class MainActivity extends AppCompatActivity {
 
         @Override
         void bindRow(RecyclerView.ViewHolder holder, int position) {
-            String id = items.get(position).id;
+            WallpaperStore.Item item = items.get(position);
+            String id = item.id;
             int maxSide = Math.max(getResources().getDisplayMetrics().widthPixels,
                     getResources().getDisplayMetrics().heightPixels);
-            images.full((ImageView) holder.itemView, id, "d:", maxSide);
+            ImageView page = (ImageView) holder.itemView;
+            images.full(page, id, "d:", maxSide);
+            // 详情页整屏也要按壁纸保存的显示亮度压暗（只作用于画面，不压暗顶栏/底栏/抽屉）
+            BrightnessFilter.apply(page, item.brightness);
             // 桌面预览时按桌面的方式铺（centerCrop，和引擎上屏一样），平时整张看全（fitCenter）
-            ((ImageView) holder.itemView).setScaleType(detailPreview
+            page.setScaleType(detailPreview
                     ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
             // 单击画面：抽屉开着先收起抽屉，否则开关桌面图标预览（不用进裁剪页）
             holder.itemView.setOnClickListener(v -> {

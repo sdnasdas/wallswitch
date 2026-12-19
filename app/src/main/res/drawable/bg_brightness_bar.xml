@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 裁剪页亮度条：压在取景图上的深色胶囊（与通知里的亮度面板同一套底），保证白字白轨在任意照片上都清楚 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#CC000000" />
+    <corners android:radius="22dp" />
+</shape>
