@@ -53,6 +53,8 @@
             android:layout_height="match_parent"
             android:visibility="gone" />
 
+    </io.github.sdnasdas.wallswitch.GlassSource>
+
         <LinearLayout
             android:id="@+id/detail_top"
             android:layout_width="match_parent"
@@ -91,35 +93,29 @@
                 android:paddingEnd="16dp"
                 android:paddingBottom="10dp">
 
-                <com.google.android.material.button.MaterialButton
+                <io.github.sdnasdas.wallswitch.LiquidGlassButton
                     android:id="@+id/btn_detail_crop"
-                    style="?attr/materialButtonOutlinedStyle"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="10dp"
                     android:layout_weight="1"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
                     android:minHeight="48dp"
                     android:text="@string/detail_crop"
                     android:textColor="@android:color/white"
-                    app:icon="@drawable/ic_crop"
-                    app:iconTint="@android:color/white"
-                    app:strokeColor="#66FFFFFF" />
+                    android:textSize="14sp" />
 
-                <com.google.android.material.button.MaterialButton
+                <io.github.sdnasdas.wallswitch.LiquidGlassButton
                     android:id="@+id/btn_detail_home"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
                     android:minHeight="48dp"
                     android:text="@string/design_set_wallpaper"
-                    app:icon="@drawable/ic_home" />
+                    android:textColor="@android:color/white"
+                    android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
-    </io.github.sdnasdas.wallswitch.GlassSource>
+
 
     <include
         android:id="@+id/detail_info_drawer"

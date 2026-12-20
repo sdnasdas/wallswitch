@@ -61,6 +61,13 @@ public class LibraryStore {
      * 进度照常记在 {@code p___all___h_*} 名下，与各个真库的进度互不影响。
      */
     public static final String ALL_ID = "__all__";
+    /** 虚拟库「收藏」的 id：虚拟视图，不写进 libraries.json，也不写进条目的 libIds。 */
+    public static final String FAVORITE_ID = "__favorite__";
+    /** 虚拟库「最近删除」的特殊归属：条目 libIds 变成它，文件仍在原目录。 */
+    public static final String TRASH_ID = "__trash__";
+    // 收藏虚拟库的封面 / 在库列表里的位置（虚拟库不写进 libraries.json，偏好放 settings）
+    private static final String KEY_FAV_COVER = "favorite_cover";
+    private static final String KEY_FAV_POSITION = "favorite_lib_position";
 
     /** 壁纸库元数据。 */
     public static class Library {
@@ -221,11 +228,14 @@ public class LibraryStore {
 
     /** 按 id 顺序重排库列表（首页拖拽排序落位后调用）。从磁盘重读再排，避免用界面上的旧快照覆盖掉新状态。 */
     public static void reorder(Context ctx, List<String> idsInOrder) {
+        if (idsInOrder == null) {
+            return;
+        }
         List<Library> libs = load(ctx);
         List<Library> result = new ArrayList<>();
         for (String id : idsInOrder) {
             for (Library lib : libs) {
-                if (lib.id.equals(id)) {
+                if (lib.id.equals(id) && !result.contains(lib)) {
                     result.add(lib);
                     break;
                 }
@@ -233,7 +243,7 @@ public class LibraryStore {
         }
         // 磁盘上新出现的库（理论上不该有）按原相对顺序排到末尾，保证不丢库
         for (Library lib : libs) {
-            if (!idsInOrder.contains(lib.id)) {
+            if (!result.contains(lib)) {
                 result.add(lib);
             }
         }
@@ -243,6 +253,68 @@ public class LibraryStore {
     /** 是不是虚拟库「全部壁纸」。 */
     public static boolean isAll(String libId) {
         return ALL_ID.equals(libId);
+    }
+
+    /** 是不是虚拟库「收藏」。 */
+    public static boolean isFavorite(String libId) {
+        return FAVORITE_ID.equals(libId);
+    }
+
+    /** 是不是虚拟库「最近删除」。 */
+    public static boolean isTrash(String libId) {
+        return TRASH_ID.equals(libId);
+    }
+
+    /** 是不是虚拟库（全部壁纸 / 收藏 / 最近删除）：不可改名、不可删、不写进 libraries.json。 */
+    public static boolean isVirtual(String libId) {
+        return isAll(libId) || isFavorite(libId) || isTrash(libId);
+    }
+
+    /** 收藏虚拟库在库列表里的位置：默认最前面（0 = 第一个真实库之前）。 */
+    public static int favoritePosition(Context ctx) {
+        return Math.max(0, ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(KEY_FAV_POSITION, 0));
+    }
+
+    /** 保存整理模式里拖出来的收藏位置（虚拟库不写 libraries.json）。 */
+    public static void setFavoritePosition(Context ctx, int position) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_FAV_POSITION, Math.max(0, position)).apply();
+    }
+
+    /** 现造「收藏」虚拟库对象（不落盘；改名、删库够不着它）。 */
+    public static Library favoriteLibrary(Context ctx) {
+        Library lib = new Library();
+        lib.id = FAVORITE_ID;
+        lib.name = ctx.getString(R.string.lib_favorite_name);
+        lib.home = true;
+        lib.intervalSeconds = DEFAULT_INTERVAL_SECONDS;
+        lib.mode = MODE_ORDER;
+        lib.cover = favoriteCoverId(ctx);
+        return lib;
+    }
+
+    /** 现造「最近删除」虚拟库对象（不落盘；不需要封面）。 */
+    public static Library trashLibrary(Context ctx) {
+        Library lib = new Library();
+        lib.id = TRASH_ID;
+        lib.name = ctx.getString(R.string.lib_trash_name);
+        lib.home = false;
+        lib.intervalSeconds = DEFAULT_INTERVAL_SECONDS;
+        lib.mode = MODE_ORDER;
+        lib.cover = null;
+        return lib;
+    }
+
+    /** 收藏虚拟库生效的指定封面：那张还在收藏里（非回收站、favorite==true）才算。 */
+    public static String favoriteCoverId(Context ctx) {
+        String id = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_FAV_COVER, "");
+        if (id == null || id.isEmpty()) {
+            return null;
+        }
+        WallpaperStore.Item item = WallpaperStore.get(ctx, id);
+        return item != null && item.favorite && !item.isTrashed() ? id : null;
     }
 
     /** 现造「全部壁纸」这个库对象（不落盘；改名、删库、设封面这些入口都够不着它）。 */
@@ -256,21 +328,28 @@ public class LibraryStore {
         return lib;
     }
 
-    /** 选库列表用：最前面是「全部壁纸」，其余照图库顺序。一个真库都没有时不放它（没有可拼的）。 */
+    /** 选库列表用：最前面是「全部壁纸」，其后「收藏」，其余照图库顺序。一个真库都没有时不放「全部壁纸」（没有可拼的）。 */
     public static List<Library> loadWithAll(Context ctx) {
         List<Library> libs = load(ctx);
         List<Library> result = new ArrayList<>();
         if (!libs.isEmpty()) {
             result.add(allLibrary(ctx));
         }
+        result.add(favoriteLibrary(ctx));
         result.addAll(libs);
         return result;
     }
 
-    /** 按 id 查找库，找不到返回 null。「全部壁纸」也认（现造一个）。 */
+    /** 按 id 查找库，找不到返回 null。虚拟库（全部壁纸 / 收藏 / 最近删除）也认（现造一个）。 */
     public static Library get(Context ctx, String libId) {
         if (isAll(libId)) {
             return allLibrary(ctx);
+        }
+        if (isFavorite(libId)) {
+            return favoriteLibrary(ctx);
+        }
+        if (isTrash(libId)) {
+            return trashLibrary(ctx);
         }
         for (Library lib : load(ctx)) {
             if (lib.id.equals(libId)) {
@@ -298,6 +377,9 @@ public class LibraryStore {
 
     /** 删除库：连同库内壁纸、切换进度一并清除；占了槽位的腾出槽位（内部会重排该范围定时）。 */
     public static void delete(Context ctx, String libId) {
+        if (libId == null || isVirtual(libId)) {
+            return;
+        }
         List<Library> libs = load(ctx);
         List<Library> remain = new ArrayList<>();
         for (Library lib : libs) {
@@ -681,8 +763,11 @@ public class LibraryStore {
         }
     }
 
-    /** 重命名库（库行点库名就地改名的写回入口；留空则保留原名）。 */
+    /** 重命名库（库行点库名就地改名的写回入口；留空则保留原名）。虚拟库不可改名。 */
     public static void setName(Context ctx, String libId, String name) {
+        if (libId == null || isVirtual(libId)) {
+            return;
+        }
         List<Library> libs = load(ctx);
         for (Library lib : libs) {
             if (lib.id.equals(libId)) {
@@ -695,8 +780,25 @@ public class LibraryStore {
         saveList(ctx, libs);
     }
 
-    /** 指定库封面（传 null = 恢复自动挑选）。 */
+    /** 指定库封面（传 null = 恢复自动挑选）。收藏封面存 settings；最近删除不需要封面。 */
     public static void setCover(Context ctx, String libId, String wallpaperId) {
+        if (isTrash(libId)) {
+            return;
+        }
+        if (isFavorite(libId)) {
+            SharedPreferences.Editor edit = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit();
+            if (wallpaperId == null || wallpaperId.isEmpty()) {
+                edit.remove(KEY_FAV_COVER);
+            } else {
+                edit.putString(KEY_FAV_COVER, wallpaperId);
+            }
+            edit.apply();
+            return;
+        }
+        if (isAll(libId)) {
+            return;
+        }
         List<Library> libs = load(ctx);
         for (Library lib : libs) {
             if (lib.id.equals(libId)) {
@@ -711,11 +813,20 @@ public class LibraryStore {
      * 不在删除/移出时去清这个字段 —— 现读时验一下更稳，移出又移回来的那张还能接着当封面。
      */
     public static String coverId(Context ctx, String libId) {
+        if (isTrash(libId)) {
+            return null;
+        }
+        if (isFavorite(libId)) {
+            return favoriteCoverId(ctx);
+        }
         Library lib = get(ctx, libId);
         if (lib == null || lib.cover == null) {
             return null;
         }
         WallpaperStore.Item item = WallpaperStore.get(ctx, lib.cover);
-        return item != null && item.inLib(libId) ? lib.cover : null;
+        if (item == null) {
+            return null;
+        }
+        return isAll(libId) ? lib.cover : (item.inLib(libId) ? lib.cover : null);
     }
 }

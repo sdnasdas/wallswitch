@@ -33,51 +33,10 @@ import android.widget.LinearLayout;
  */
 public class StageGlassView extends LinearLayout {
 
-    private static final String TAG = "StageGlass";
-    // 与 LiquidGlassView 同一套边缘折射 + 连续高光，去掉了底栏那颗「选中放大镜」
-    private static final String SHADER =
-            "uniform shader content;\n"
-            + "uniform float2 size;\n"
-            + "uniform float radius;\n"
-            + "uniform float band;\n"
-            + "uniform float strength;\n"
-            + "uniform float4 tint;\n"
-            + "uniform float highlight;\n"
-            + "uniform float shade;\n"
-            + "float roundRect(float2 p, float2 h, float r) {\n"
-            + "    float2 q = abs(p) - h + r;\n"
-            + "    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
-            + "}\n"
-            + "half4 main(float2 coord) {\n"
-            + "    float2 h = size * 0.5;\n"
-            + "    float2 p = coord - h;\n"
-            + "    float d = roundRect(p, h, radius);\n"
-            + "    if (d > 0.0) {\n"
-            + "        return content.eval(coord);\n"
-            + "    }\n"
-            + "    float2 n = float2(\n"
-            + "        roundRect(p + float2(1.0, 0.0), h, radius) - roundRect(p - float2(1.0, 0.0), h, radius),\n"
-            + "        roundRect(p + float2(0.0, 1.0), h, radius) - roundRect(p - float2(0.0, 1.0), h, radius));\n"
-            + "    n = n / max(length(n), 0.0001);\n"
-            + "    float edge = 1.0 - clamp(-d / band, 0.0, 1.0);\n"
-            + "    edge = edge * edge;\n"
-            + "    float2 src = coord - n * edge * strength;\n"
-            + "    src = clamp(src, float2(0.5), size - 0.5);\n"
-            + "    float4 c = float4(content.eval(src));\n"
-            + "    c.rgb = mix(c.rgb, tint.rgb, tint.a);\n"
-            + "    float line = 1.0 - smoothstep(0.0, 1.6, -d);\n"
-            + "    float lit = clamp(dot(n, float2(-0.35, -0.94)), 0.0, 1.0);\n"
-            + "    float back = clamp(dot(n, float2(0.35, 0.94)), 0.0, 1.0);\n"
-            + "    c.rgb += highlight * (line * (0.55 + 0.45 * lit) + 0.15 * edge * lit);\n"
-            + "    c.rgb -= shade * edge * back;\n"
-            + "    return half4(half3(clamp(c.rgb, 0.0, 1.0)), 1.0);\n"
-            + "}\n";
-
     private StageBackdrop backdrop;
     private GlassSource source;
     private RenderNode glassNode;
     private RuntimeShader shader;
-    private RenderEffect blur;
     /** 默认 -1：维持圆形 / 胶囊；菜单可指定固定的圆角矩形半径。 */
     private float cornerRadiusPx = -1f;
     private final Paint blurPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -159,41 +118,20 @@ public class StageGlassView extends LinearLayout {
             return;
         }
         Context c = getContext();
-        int tint = c.getColor(R.color.image_tool_bg);
-        try {
-            RuntimeShader s = new RuntimeShader(SHADER);
-            s.setFloatUniform("size", w, h);
-            s.setFloatUniform("radius", glassRadius());
-            s.setFloatUniform("band", dp(9));
-            s.setFloatUniform("strength", dp(7));
-            s.setFloatUniform("tint", Color.red(tint) / 255f, Color.green(tint) / 255f,
-                    Color.blue(tint) / 255f, Color.alpha(tint) / 255f);
-            s.setFloatUniform("highlight",
-                    Color.alpha(c.getColor(R.color.nav_glass_highlight)) / 255f);
-            s.setFloatUniform("shade", Color.alpha(c.getColor(R.color.nav_glass_shade)) / 255f);
-            float radius = dp(6);
-            blur = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP);
-            if (glassNode == null) {
-                glassNode = new RenderNode("stage-glass");
-            }
-            // 先模糊再进着色器：content 拿到的就是模糊后的背景
-            glassNode.setRenderEffect(RenderEffect.createChainEffect(
-                    RenderEffect.createRuntimeShaderEffect(s, "content"), blur));
-            shader = s;
-        } catch (IllegalArgumentException e) {
-            Log.w(TAG, "glass shader unavailable", e);
-        }
-    }
-
-    /** 降级路径的描边：从顶到底的渐变（顶亮底暗），不再只画上半圈，中线处没有硬切。 */
-    private void buildRim(int h) {
-        if (h <= 0) {
+        shader = LiquidGlass.createShader(c, w, h, glassRadius(),
+                c.getColor(R.color.image_tool_bg), false, 0f);
+        if (shader == null) {
             return;
         }
-        int strong = getContext().getColor(R.color.image_control_bg);
-        int weak = Color.argb(Color.alpha(strong) / 3, Color.red(strong), Color.green(strong),
-                Color.blue(strong));
-        rim.setShader(new LinearGradient(0f, 0f, 0f, h, strong, weak, Shader.TileMode.CLAMP));
+        if (glassNode == null) {
+            glassNode = new RenderNode("stage-glass");
+        }
+        LiquidGlass.applyEffect(glassNode, shader, c);
+    }
+
+    /** 降级路径的描边：从顶到底的渐变（顶亮底暗），统一走公共玻璃定义。 */
+    private void buildRim(int h) {
+        LiquidGlass.buildFallbackRim(rim, getContext(), h, 0f);
     }
 
     @Override
@@ -214,22 +152,10 @@ public class StageGlassView extends LinearLayout {
         canvas.drawRoundRect(bounds, radius, radius, rim);
     }
 
-    /** Android 13+：把背景层录进自己的 RenderNode，交给着色器折射 + 高光。条件不够返回 false 走降级。 */
+    /** Android 13+：把背景层录进自己的 RenderNode，交给公共着色器折射 + 高光。条件不够返回 false 走降级。 */
     private boolean drawGlass(Canvas canvas, int w, int h) {
-        if (Build.VERSION.SDK_INT < 33 || shader == null || source == null || source.node() == null
-                || !canvas.isHardwareAccelerated()) {
-            return false;
-        }
-        getLocationInWindow(here);
-        source.getLocationInWindow(there);
-        glassNode.setPosition(0, 0, w, h);
-        RecordingCanvas recording = glassNode.beginRecording();
-        recording.drawColor(getContext().getColor(R.color.now_card_bg));
-        recording.translate(there[0] - here[0], there[1] - here[1]);
-        recording.drawRenderNode(source.node());
-        glassNode.endRecording();
-        canvas.drawRenderNode(glassNode);
-        return true;
+        return LiquidGlass.drawGlass(canvas, this, source, glassNode, shader, w, h,
+                R.color.now_card_bg, here, there);
     }
 
     /** 按自己在舞台里的位置，从预模糊位图里取对应那一块（位图与舞台同尺寸，线性换算即可）。 */

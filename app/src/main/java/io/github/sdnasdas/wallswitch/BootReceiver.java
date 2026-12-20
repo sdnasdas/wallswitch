@@ -16,6 +16,7 @@ public class BootReceiver extends BroadcastReceiver {
         // 先重排定时（个别 ROM 会清掉调度器任务）
         TimerScheduler.scheduleAll(app);
         LibScheduler.rescheduleAll(app);
+        WallpaperStore.scheduleTrashCleanup(app);
         final PendingResult pending = goAsync();
         new Thread(() -> {
             try {

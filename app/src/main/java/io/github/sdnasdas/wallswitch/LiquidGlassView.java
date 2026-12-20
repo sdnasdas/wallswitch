@@ -30,56 +30,6 @@ import com.google.android.material.navigation.NavigationBarView;
  */
 public class LiquidGlassView extends FrameLayout {
 
-    private static final String TAG = "LiquidGlass";
-    // 折射一律向胶囊内侧取样：系统只给可见区域出图层，往外取到的是空白，会画成一圈黑边。
-    private static final String SHADER =
-            "uniform shader content;\n"
-            + "uniform float2 size;\n"
-            + "uniform float radius;\n"
-            + "uniform float band;\n"
-            + "uniform float strength;\n"
-            + "uniform float4 tint;\n"
-            + "uniform float highlight;\n"
-            + "uniform float shade;\n"
-            + "uniform float4 lens;\n"
-            + "uniform float lensMag;\n"
-            + "float roundRect(float2 p, float2 h, float r) {\n"
-            + "    float2 q = abs(p) - h + r;\n"
-            + "    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
-            + "}\n"
-            + "half4 main(float2 coord) {\n"
-            + "    float2 h = size * 0.5;\n"
-            + "    float2 p = coord - h;\n"
-            + "    float d = roundRect(p, h, radius);\n"
-            + "    if (d > 0.0) {\n"
-            + "        return content.eval(coord);\n"
-            + "    }\n"
-            + "    float2 n = float2(\n"
-            + "        roundRect(p + float2(1.0, 0.0), h, radius) - roundRect(p - float2(1.0, 0.0), h, radius),\n"
-            + "        roundRect(p + float2(0.0, 1.0), h, radius) - roundRect(p - float2(0.0, 1.0), h, radius));\n"
-            + "    n = n / max(length(n), 0.0001);\n"
-            + "    float edge = 1.0 - clamp(-d / band, 0.0, 1.0);\n"
-            + "    edge = edge * edge;\n"
-            + "    float2 src = coord - n * edge * strength;\n"
-            + "    float2 lh = (lens.zw - lens.xy) * 0.5;\n"
-            + "    float2 lc = lens.xy + lh;\n"
-            + "    float lr = max(min(lh.x, lh.y), 1.0);\n"
-            + "    float ld = roundRect(coord - lc, lh, min(lh.x, lh.y));\n"
-            + "    if (ld < 0.0) {\n"
-            + "        float k = clamp(-ld / lr, 0.0, 1.0);\n"
-            + "        src = lc + (src - lc) * (1.0 - lensMag * (0.4 + 0.6 * k));\n"
-            + "    }\n"
-            + "    src = clamp(src, float2(0.5), size - 0.5);\n"
-            + "    float4 c = float4(content.eval(src));\n"
-            + "    c.rgb = mix(c.rgb, tint.rgb, tint.a);\n"
-            + "    float line = 1.0 - smoothstep(0.0, 1.6, -d);\n"
-            + "    float lit = clamp(dot(n, float2(-0.35, -0.94)), 0.0, 1.0);\n"
-            + "    float back = clamp(dot(n, float2(0.35, 0.94)), 0.0, 1.0);\n"
-            + "    c.rgb += highlight * (line * (0.55 + 0.45 * lit) + 0.15 * edge * lit);\n"
-            + "    c.rgb -= shade * edge * back;\n"
-            + "    return half4(half3(clamp(c.rgb, 0.0, 1.0)), 1.0);\n"
-            + "}\n";
-
     private final Paint fallback = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fallbackRim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -91,7 +41,6 @@ public class LiquidGlassView extends FrameLayout {
     private GlassSource source;
     private RenderNode glassNode;
     private RuntimeShader shader;
-    private RenderEffect blur;
     private int target = -1;
     private float fromX;
     private float shownX = Float.NaN;
@@ -134,28 +83,15 @@ public class LiquidGlassView extends FrameLayout {
             return;
         }
         Context c = getContext();
-        int tint = c.getColor(R.color.nav_glass_tint);
-        try {
-            RuntimeShader s = new RuntimeShader(SHADER);
-            s.setFloatUniform("size", w, h);
-            s.setFloatUniform("radius", h / 2f);
-            s.setFloatUniform("band", dp(14));
-            s.setFloatUniform("strength", dp(8));
-            s.setFloatUniform("tint", Color.red(tint) / 255f, Color.green(tint) / 255f,
-                    Color.blue(tint) / 255f, Color.alpha(tint) / 255f);
-            s.setFloatUniform("highlight", Color.alpha(c.getColor(R.color.nav_glass_highlight)) / 255f);
-            s.setFloatUniform("shade", Color.alpha(c.getColor(R.color.nav_glass_shade)) / 255f);
-            s.setFloatUniform("lens", 0f, 0f, 0f, 0f);
-            s.setFloatUniform("lensMag", 0f);
-            float radius = dp(8);
-            blur = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP);
-            if (glassNode == null) {
-                glassNode = new RenderNode("liquid-glass");
-            }
-            shader = s;
-        } catch (IllegalArgumentException e) {
-            Log.w(TAG, "glass shader unavailable", e);
+        shader = LiquidGlass.createShader(c, w, h, h / 2f,
+                c.getColor(R.color.nav_glass_tint), false, 0f);
+        if (shader == null) {
+            return;
         }
+        if (glassNode == null) {
+            glassNode = new RenderNode("liquid-glass");
+        }
+        LiquidGlass.applyEffect(glassNode, shader, c);
     }
 
     @Override
@@ -187,26 +123,16 @@ public class LiquidGlassView extends FrameLayout {
         float b = hasPill ? pillRect.bottom : 0f;
         if (appliedLens[0] != l || appliedLens[1] != t || appliedLens[2] != r
                 || appliedLens[3] != b || appliedLens[4] != mag) {
-            shader.setFloatUniform("lens", l, t, r, b);
-            shader.setFloatUniform("lensMag", mag);
-            glassNode.setRenderEffect(RenderEffect.createChainEffect(
-                    RenderEffect.createRuntimeShaderEffect(shader, "content"), blur));
+            LiquidGlass.setLens(shader, l, t, r, b, mag);
+            LiquidGlass.applyEffect(glassNode, shader, getContext());
             appliedLens[0] = l;
             appliedLens[1] = t;
             appliedLens[2] = r;
             appliedLens[3] = b;
             appliedLens[4] = mag;
         }
-        getLocationInWindow(here);
-        source.getLocationInWindow(there);
-        glassNode.setPosition(0, 0, w, h);
-        RecordingCanvas recording = glassNode.beginRecording();
-        recording.drawColor(getContext().getColor(R.color.page_bg));
-        recording.translate(there[0] - here[0], there[1] - here[1]);
-        recording.drawRenderNode(source.node());
-        glassNode.endRecording();
-        canvas.drawRenderNode(glassNode);
-        return true;
+        return LiquidGlass.drawGlass(canvas, this, source, glassNode, shader, w, h,
+                R.color.page_bg, here, there);
     }
 
     /** 算出选中玻璃块这一帧的位置，选中项变了就起滑动动画。没有可指的项返回 false。 */

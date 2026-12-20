@@ -103,6 +103,11 @@ public class LibPickerActivity extends AppCompatActivity {
                     firstId.put(owner, item.id);
                 }
             }
+            if (item.favorite && !item.isTrashed()) {
+                Integer seen = counts.get(LibraryStore.FAVORITE_ID);
+                counts.put(LibraryStore.FAVORITE_ID, seen == null ? 1 : seen + 1);
+                firstId.putIfAbsent(LibraryStore.FAVORITE_ID, item.id);
+            }
         }
         // 「不切换」占第 0 行（与 App 内选库列表同一档序），其余依次是各个库（顺序 = 首页拖拽排序）。
         // 这一档的文案按范围各写一条：只说正在改的那一面，别让人以为按下去两面都停了
@@ -118,6 +123,14 @@ public class LibPickerActivity extends AppCompatActivity {
                     libThumb(LibraryStore.ALL_ID,
                             merged.isEmpty() ? null : merged.get(0).id, forHome)));
         }
+        // 收藏是虚拟库（不作 libIds 归属）：可设为槽位库参与轮播
+        LibraryStore.Library fav = LibraryStore.favoriteLibrary(this);
+        List<WallpaperStore.Item> favItems = WallpaperStore.loadByLib(this, LibraryStore.FAVORITE_ID);
+        Integer favCount = counts.get(LibraryStore.FAVORITE_ID);
+        rows.add(new Row(fav.name,
+                getString(R.string.lib_count, favCount == null ? 0 : favCount), LibraryStore.FAVORITE_ID,
+                libThumb(LibraryStore.FAVORITE_ID,
+                        favItems.isEmpty() ? null : favItems.get(0).id, forHome)));
         for (LibraryStore.Library lib : libs) {
             Integer count = counts.get(lib.id);
             rows.add(new Row(lib.name,
@@ -156,6 +169,12 @@ public class LibPickerActivity extends AppCompatActivity {
         }
         if (id == null) {
             id = fallbackId;
+        }
+        if (LibraryStore.isFavorite(libId) && id != null) {
+            WallpaperStore.Item item = WallpaperStore.get(this, id);
+            if (item == null || !item.favorite || item.isTrashed()) {
+                id = null;
+            }
         }
         return id == null ? null : WallpaperStore.getWidgetThumb(this, id, THUMB_PX);
     }

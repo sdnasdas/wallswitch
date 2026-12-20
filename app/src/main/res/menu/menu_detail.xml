@@ -29,6 +29,18 @@
         android:title="@string/organize_remove"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_detail_restore"
+        android:title="@string/trash_restore"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_detail_locate"
+        android:title="@string/detail_locate"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_detail_original_mode"
+        android:title="@string/detail_original_mode"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_detail_delete"
         android:title="@string/delete"
         app:showAsAction="never" />

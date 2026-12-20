@@ -165,8 +165,13 @@ public class MainActivity extends AppCompatActivity {
     ActivityResultLauncher<PickVisualMediaRequest> overlayLauncher;
     // 设置页「视频转 Live」的单段选视频（选完交裁剪页，产出直接进相册，不落壁纸库）
     ActivityResultLauncher<PickVisualMediaRequest> liveVideoLauncher;
+    // 详情页切换原图方式（复制 → 仅链接需重新选相册原图；缺原图关联原图）
+    ActivityResultLauncher<PickVisualMediaRequest> relinkOriginalLauncher;
     // SAF 导出目录选择（ACTION_OPEN_DOCUMENT_TREE）
     ActivityResultLauncher<Uri> exportDirLauncher;
+    /** 详情页正在改原图方式的条目与目标方式（true = 仅链接相册）。 */
+    private String relinkTargetId;
+    private boolean relinkLinkOnly;
     // 还原：用户直接指一个备份包（ACTION_OPEN_DOCUMENT，每次现授临时读权限，不依赖卸载前那个目录授权）
     ActivityResultLauncher<String[]> restoreZipLauncher;
     // 还原兜底：让用户把默认目录授给我们（SAF 目录授权不受属主限制，卸载清了 MediaStore 条目也能列出）
@@ -337,6 +342,8 @@ public class MainActivity extends AppCompatActivity {
                 new ActivityResultContracts.PickVisualMedia(), this::onOverlayPicked);
         liveVideoLauncher = registerForActivityResult(
                 new ActivityResultContracts.PickVisualMedia(), this::onLiveVideoPicked);
+        relinkOriginalLauncher = registerForActivityResult(
+                new ActivityResultContracts.PickVisualMedia(), this::onRelinkOriginalPicked);
         exportDirLauncher = registerForActivityResult(
                 new ActivityResultContracts.OpenDocumentTree(), this::onExportDirPicked);
         restoreZipLauncher = registerForActivityResult(
@@ -831,7 +838,7 @@ public class MainActivity extends AppCompatActivity {
         if (LibraryStore.isAll(libId)) {
             libId = null;
             for (String owner : item.libIds) {
-                if (!LibraryStore.isAll(owner) && LibraryStore.get(this, owner) != null) {
+                if (!LibraryStore.isVirtual(owner) && LibraryStore.get(this, owner) != null) {
                     libId = owner;
                     break;
                 }
@@ -912,10 +919,11 @@ public class MainActivity extends AppCompatActivity {
             });
             return;
         }
-        startLocateSmoothScroll(itemIndex + 1, libId, wallpaperId, generation);
+        startLocateSmoothScroll(itemIndex + wallpaperAdapter.headerOffset(),
+                libId, wallpaperId, generation);
     }
 
-    /** 快速但可见地滑到目标；第 0 格是头部，目标下标已 +1。 */
+    /** 快速但可见地滑到目标；适配器下标 = 条目下标 + 头部占位（最近删除没有头部）。 */
     private void startLocateSmoothScroll(int position, String libId,
                                          String wallpaperId, int generation) {
         removeLocateScrollListener();
@@ -1004,7 +1012,7 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.locate_gone, Toast.LENGTH_SHORT).show();
             return;
         }
-        int position = itemIndex + 1;
+        int position = itemIndex + wallpaperAdapter.headerOffset();
         if (position != locateTargetPosition) {
             startLocateSmoothScroll(position, libId, wallpaperId, generation);
             return;
@@ -1211,6 +1219,8 @@ public class MainActivity extends AppCompatActivity {
         startStageTicker();
         // 自愈：每次回到应用都核对一遍排定（槽位配置没变时走 KEEP，不碰系统里已有的周期格子）
         TimerScheduler.scheduleAll(this);
+        // 最近删除每天清理一次（到期清理，WorkManager 周期任务）
+        WallpaperStore.scheduleTrashCleanup(this);
         // 时段换库的边界任务同样核对一遍（指纹相同不重排；被 ROM 清掉时这里补上）
         LibScheduler.rescheduleAll(this);
         // 打开应用同样是“设备活跃”时机：后台补跑被 Doze/ROM 冻结而漏掉的定时切换
@@ -2089,7 +2099,9 @@ public class MainActivity extends AppCompatActivity {
         }
         boolean active = TakeoverManager.isHomeTakenOver(this);
         boolean s1 = false;
-        for (Integer n : WallpaperStore.libMemberCounts(this).values()) {
+        Map<String, Integer> counts = WallpaperStore.libMemberCounts(this);
+        for (LibraryStore.Library lib : LibraryStore.load(this)) {
+            Integer n = counts.get(lib.id);
             if (n != null && n > 0) {
                 s1 = true;
                 break;
@@ -3001,7 +3013,8 @@ public class MainActivity extends AppCompatActivity {
         wallpaperLayout.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
             @Override
             public int getSpanSize(int position) {
-                return position == 0 ? wallpaperColumns : 1;
+                return wallpaperAdapter != null && wallpaperAdapter.isHeaderPosition(position)
+                        ? wallpaperColumns : 1;
             }
         });
         libraryRecycler.setLayoutManager(wallpaperLayout);
@@ -3036,14 +3049,20 @@ public class MainActivity extends AppCompatActivity {
             if (id == R.id.action_rename_lib) {
                 showRenameLibDialog();
             } else if (id == R.id.action_sort_wallpapers) {
-                enterWallpaperSortMode();
+                if (!LibraryStore.isVirtual(currentLibId())) {
+                    enterWallpaperSortMode();
+                }
             } else if (id == R.id.action_select_wallpapers) {
                 enterOrganizeMode();
             } else if (id == R.id.action_delete_lib) {
                 LibraryStore.Library lib = currentLib();
-                if (lib != null) {
+                if (lib != null && !LibraryStore.isVirtual(lib.id)) {
                     confirmDeleteLibs(Collections.singletonList(lib));
                 }
+            } else if (id == R.id.action_trash_restore_all) {
+                restoreAllTrash();
+            } else if (id == R.id.action_trash_empty) {
+                confirmEmptyTrash();
             } else if (id == R.id.action_select_all) {
                 wallpaperAdapter.toggleSelectAll();
             } else if (id == R.id.action_sort_done) {
@@ -3098,6 +3117,15 @@ public class MainActivity extends AppCompatActivity {
                 ? new ArrayList<>() : WallpaperStore.loadByLib(this, lib.id);
         wallpaperAdapter.setItems(items);
         updateWallpaperOrganizeToolbar();
+        // 虚拟库（收藏 / 最近删除）不能直接往里导入：收起「添加」
+        if (!wallpaperAdapter.isOrganizeMode() && !wallpaperAdapter.isSortMode()) {
+            ExtendedFloatingActionButton add = findViewById(R.id.btn_add);
+            if (lib == null || LibraryStore.isVirtual(lib.id)) {
+                add.hide();
+            } else {
+                add.show();
+            }
+        }
         // 删/移之后列表可能短到滚不动了，这时不会再来滚动回调，收起的「添加」得自己摊回去
         libraryRecycler.post(this::syncAddFab);
         // 筛选态下 setItems 是异步发布的，这一拍 items() 还是旧的；刷详情交给它的回调，
@@ -3124,7 +3152,7 @@ public class MainActivity extends AppCompatActivity {
     /** 改库名（原来是点库名就地改，现在是顶栏铅笔开小窗）；留空保留原名。 */
     private void showRenameLibDialog() {
         final LibraryStore.Library lib = currentLib();
-        if (lib == null) {
+        if (lib == null || LibraryStore.isVirtual(lib.id)) {
             return;
         }
         EditText input = new EditText(this);
@@ -3159,7 +3187,11 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         wallpaperAdapter.setOrganizeMode(false);
-        ((ExtendedFloatingActionButton) findViewById(R.id.btn_add)).show();
+        if (LibraryStore.isVirtual(currentLibId())) {
+            ((ExtendedFloatingActionButton) findViewById(R.id.btn_add)).hide();
+        } else {
+            ((ExtendedFloatingActionButton) findViewById(R.id.btn_add)).show();
+        }
         selectionBar.setVisibility(View.GONE);
         updateBottomNav();
         updateWallpaperOrganizeToolbar();
@@ -3195,7 +3227,11 @@ public class MainActivity extends AppCompatActivity {
             wallpaperAdapter.restoreSortOrder();
         }
         wallpaperAdapter.setSortMode(false);
-        ((ExtendedFloatingActionButton) findViewById(R.id.btn_add)).show();
+        if (LibraryStore.isVirtual(currentLibId())) {
+            ((ExtendedFloatingActionButton) findViewById(R.id.btn_add)).hide();
+        } else {
+            ((ExtendedFloatingActionButton) findViewById(R.id.btn_add)).show();
+        }
         updateBottomNav();
         updateWallpaperOrganizeToolbar();
     }
@@ -3203,7 +3239,7 @@ public class MainActivity extends AppCompatActivity {
     /** 把网格现在的顺序写回这个库（后台线程，写盘失败不打断界面）。 */
     private void saveWallpaperOrder() {
         final String libId = currentLibId();
-        if (libId == null || LibraryStore.isAll(libId)) {
+        if (libId == null || LibraryStore.isVirtual(libId)) {
             return;
         }
         final List<String> ids = wallpaperAdapter.currentIdsInOrder();
@@ -3224,11 +3260,13 @@ public class MainActivity extends AppCompatActivity {
         boolean organize = wallpaperAdapter.isOrganizeMode();
         int count = wallpaperAdapter.selectedCount();
         boolean selected = count > 0;
+        boolean favoriteLib = LibraryStore.isFavorite(currentLibId());
+        boolean trashLib = LibraryStore.isTrash(currentLibId());
         // 悬浮栏只有图标：不可点的那几颗压到 38% 透明度，ImageButton 自己不会变灰
         bindSelectionButton(R.id.sel_fav, selected);
         bindSelectionButton(R.id.sel_save, selected);
-        bindSelectionButton(R.id.sel_set_wallpaper, count == 1);
-        bindSelectionButton(R.id.sel_remove, selected);
+        bindSelectionButton(R.id.sel_set_wallpaper, count == 1 && !trashLib);
+        bindSelectionButton(R.id.sel_remove, selected && !favoriteLib);
         bindSelectionButton(R.id.sel_more, selected);
         bindFavoriteButton();
         if (!organize || !selected) {
@@ -3243,6 +3281,19 @@ public class MainActivity extends AppCompatActivity {
             menu.setGroupVisible(R.id.group_library_normal, !organize && !sorting);
             menu.setGroupVisible(R.id.group_library_select, organize);
             menu.setGroupVisible(R.id.group_library_sort, sorting);
+            boolean virtual = LibraryStore.isVirtual(currentLibId());
+            boolean trash = LibraryStore.isTrash(currentLibId());
+            boolean hasItems = !wallpaperAdapter.items().isEmpty();
+            MenuItem renameItem = menu.findItem(R.id.action_rename_lib);
+            if (renameItem != null) renameItem.setVisible(!virtual);
+            MenuItem sortItem = menu.findItem(R.id.action_sort_wallpapers);
+            if (sortItem != null) sortItem.setVisible(!virtual);
+            MenuItem deleteItem = menu.findItem(R.id.action_delete_lib);
+            if (deleteItem != null) deleteItem.setVisible(!virtual);
+            MenuItem restoreAll = menu.findItem(R.id.action_trash_restore_all);
+            if (restoreAll != null) restoreAll.setVisible(trash && hasItems);
+            MenuItem emptyTrash = menu.findItem(R.id.action_trash_empty);
+            if (emptyTrash != null) emptyTrash.setVisible(trash && hasItems);
             if (sorting) {
                 libraryToolbar.setNavigationIcon(R.drawable.ic_close);
                 libraryToolbar.setNavigationOnClickListener(v -> exitWallpaperSortMode(false));
@@ -3266,8 +3317,14 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.sel_fav).setOnClickListener(v -> toggleFavoriteForSelection());
         findViewById(R.id.sel_save).setOnClickListener(v -> saveSelectionToAlbum());
         findViewById(R.id.sel_set_wallpaper).setOnClickListener(v -> setWallpaperForSelection());
-        findViewById(R.id.sel_remove).setOnClickListener(
-                v -> confirmRemoveSelected(wallpaperAdapter.selectedIdsInOrder()));
+        findViewById(R.id.sel_remove).setOnClickListener(v -> {
+            List<String> ids = wallpaperAdapter.selectedIdsInOrder();
+            if (LibraryStore.isTrash(currentLibId())) {
+                confirmPurgeSelected(ids);
+            } else {
+                confirmRemoveSelected(ids);
+            }
+        });
         findViewById(R.id.sel_more).setOnClickListener(v -> showSelectionMore(v));
     }
 
@@ -3473,13 +3530,25 @@ public class MainActivity extends AppCompatActivity {
         popup.setElevation(dp(8));
         popup.setOutsideTouchable(true);
         boolean single = ids.size() == 1;
+        boolean virtualSource = LibraryStore.isVirtual(itemActionLibId());
+        boolean trashSource = LibraryStore.isTrash(itemActionLibId());
         boolean isCover = single && ids.get(0).equals(LibraryStore.coverId(this, currentLibId()));
         TextView cover = content.findViewById(R.id.more_cover);
         cover.setText(isCover ? R.string.sel_uncover : R.string.sel_cover);
         TextView night = content.findViewById(R.id.more_night);
         night.setText(selectionAllNightOff(ids) ? R.string.sel_night_off : R.string.sel_night);
+        if (virtualSource) {
+            content.findViewById(R.id.more_move).setVisibility(View.GONE);
+            content.findViewById(R.id.more_copy).setVisibility(View.GONE);
+        }
+        if (trashSource) {
+            cover.setVisibility(View.GONE);
+        }
         for (int id : new int[]{R.id.more_cover, R.id.more_info}) {
             View row = content.findViewById(id);
+            if (id == R.id.more_cover && trashSource) {
+                continue;
+            }
             row.setEnabled(single);
             row.setAlpha(single ? 1f : 0.38f);
         }
@@ -3687,6 +3756,21 @@ public class MainActivity extends AppCompatActivity {
             return items;
         }
 
+        /** 最近删除没有头部（不预留封面与设为桌面/锁屏的占位）；其它库照常显示头部。 */
+        private boolean showHeader() {
+            LibraryStore.Library lib = currentLib();
+            return lib == null || !LibraryStore.isTrash(lib.id);
+        }
+
+        /** 头部占用的适配器格数（0 或 1）：条目下标换算适配器下标统一加它。 */
+        int headerOffset() {
+            return showHeader() ? 1 : 0;
+        }
+
+        boolean isHeaderPosition(int adapterPosition) {
+            return showHeader() && adapterPosition == 0;
+        }
+
         int positionOf(String wallpaperId) {
             if (wallpaperId == null) {
                 return -1;
@@ -3784,7 +3868,7 @@ public class MainActivity extends AppCompatActivity {
 
         /** 边缘格锚定外侧边，只向网格内部放大；不挪位置，也不会被屏幕裁掉。 */
         private void applyLocatePivot(View itemView) {
-            int column = (locateHighlightPosition - 1) % wallpaperColumns;
+            int column = (locateHighlightPosition - headerOffset()) % wallpaperColumns;
             float pivotX = itemView.getWidth() * 0.5f;
             if (column == 0) {
                 pivotX = 0f;
@@ -3809,7 +3893,7 @@ public class MainActivity extends AppCompatActivity {
             for (int i = 0; i < libraryRecycler.getChildCount(); i++) {
                 View child = libraryRecycler.getChildAt(i);
                 RecyclerView.ViewHolder holder = libraryRecycler.getChildViewHolder(child);
-                if (holder.getBindingAdapterPosition() > 0 && child != target) {
+                if (holder.getBindingAdapterPosition() >= headerOffset() && child != target) {
                     dimLocateHighlight(child);
                 }
             }
@@ -3876,11 +3960,14 @@ public class MainActivity extends AppCompatActivity {
             String cover = lib == null ? null : libCoverId(lib);
             entryLibraryId = lib == null ? null : lib.id;
             entryCoverId = cover;
-            next.add(displayRow("library-header", lib == null ? null : lib.id,
-                    lib == null ? null : lib.name, cover, imageRevision(cover), imageClearEpoch, allItems.size(),
-                    visible.isEmpty(), wallpaperFilter,
-                    lib != null && LibraryStore.ownsScope(MainActivity.this, lib.id, true),
-                    lib != null && LibraryStore.ownsScope(MainActivity.this, lib.id, false)));
+            // 最近删除不需要封面与「设为桌面/锁屏」头部，直接不占这一行
+            if (showHeader()) {
+                next.add(displayRow("library-header", lib == null ? null : lib.id,
+                        lib == null ? null : lib.name, cover, imageRevision(cover), imageClearEpoch, allItems.size(),
+                        visible.isEmpty(), wallpaperFilter,
+                        lib != null && LibraryStore.ownsScope(MainActivity.this, lib.id, true),
+                        lib != null && LibraryStore.ownsScope(MainActivity.this, lib.id, false)));
+            }
             next.addAll(wallpaperRows(visible));
             List<DisplayRow> before = snapshots;
             snapshots = next;
@@ -3928,9 +4015,12 @@ public class MainActivity extends AppCompatActivity {
             }
             selectedIds.clear();
             // 不用 notifyDataSetChanged：那样格子会被作废、拆进回收池再重新 inflate，换手的 ImageView 被清图重解，壁纸一多整屏闪一下
-            notifyItemChanged(0);
+            int offset = headerOffset();
+            if (offset > 0) {
+                notifyItemChanged(0);
+            }
             if (!items.isEmpty()) {
-                notifyItemRangeChanged(1, items.size());
+                notifyItemRangeChanged(offset, items.size());
             }
         }
 
@@ -3951,9 +4041,12 @@ public class MainActivity extends AppCompatActivity {
                 organizeMode = false;
                 selectedIds.clear();
             }
-            notifyItemChanged(0);
+            int offset = headerOffset();
+            if (offset > 0) {
+                notifyItemChanged(0);
+            }
             if (!items.isEmpty()) {
-                notifyItemRangeChanged(1, items.size());
+                notifyItemRangeChanged(offset, items.size());
             }
         }
 
@@ -3993,10 +4086,12 @@ public class MainActivity extends AppCompatActivity {
          * 只动内存里的显示顺序，点 ✓ 后由 {@code saveWallpaperOrder} 统一写盘。
          */
         boolean moveItem(int from, int to) {
-            if (from <= 0 || to <= 0 || from > items.size() || to > items.size() || from == to) {
+            int offset = headerOffset();
+            int maxPos = items.size() + offset - 1;
+            if (from < offset || to < offset || from > maxPos || to > maxPos || from == to) {
                 return false;
             }
-            items.add(to - 1, items.remove(from - 1));
+            items.add(to - offset, items.remove(from - offset));
             allItems = new ArrayList<>(items);
             notifyItemMoved(from, to);
             return true;
@@ -4010,9 +4105,12 @@ public class MainActivity extends AppCompatActivity {
                     selectedIds.add(item.id);
                 }
             }
-            notifyItemChanged(0);
+            int offset = headerOffset();
+            if (offset > 0) {
+                notifyItemChanged(0);
+            }
             if (!items.isEmpty()) {
-                notifyItemRangeChanged(1, items.size());
+                notifyItemRangeChanged(offset, items.size());
             }
             updateWallpaperOrganizeToolbar();
         }
@@ -4027,12 +4125,12 @@ public class MainActivity extends AppCompatActivity {
 
         @Override
         public int getItemViewType(int position) {
-            return position == 0 ? TYPE_HEADER : TYPE_CELL;
+            return isHeaderPosition(position) ? TYPE_HEADER : TYPE_CELL;
         }
 
         @Override
         public int getItemCount() {
-            return items.size() + 1;
+            return items.size() + headerOffset();
         }
 
         @NonNull
@@ -4047,12 +4145,13 @@ public class MainActivity extends AppCompatActivity {
         @Override
         void bindRow(RecyclerView.ViewHolder holder, int position) {
             View v = holder.itemView;
-            if (position == 0) {
+            int offset = headerOffset();
+            if (offset > 0 && position == 0) {
                 resetLocateHighlight(v);
                 bindHeader(v);
                 return;
             }
-            final WallpaperStore.Item item = items.get(position - 1);
+            final WallpaperStore.Item item = items.get(position - offset);
             bindLocateHighlight(v, item.id);
             ImageView img = v.findViewById(R.id.img_thumb);
             images.thumbnail(img, item.id);
@@ -4074,18 +4173,18 @@ public class MainActivity extends AppCompatActivity {
                     !sortMode && item.favorite, recentSortChange);
             v.setOnClickListener(x -> {
                 int pos = holder.getBindingAdapterPosition();
-                if (pos <= 0 || sortMode) {
+                if (pos < offset || sortMode) {
                     return;
                 }
                 if (organizeMode) {
                     toggleSelect(item, pos);
                 } else {
-                    openDetail(pos - 1);
+                    openDetail(pos - offset);
                 }
             });
             v.setOnLongClickListener(x -> {
                 int pos = holder.getBindingAdapterPosition();
-                if (pos <= 0 || sortMode) {
+                if (pos < offset || sortMode) {
                     return false;
                 }
                 if (!organizeMode) {
@@ -4164,10 +4263,252 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    // ==================== 虚拟库操作（最近删除 / 收藏 / 原图方式） ====================
+
+    /** 最近删除：全部恢复（按 trash_from 挂回仍存在的库，追加到表尾）。 */
+    private void restoreAllTrash() {
+        List<String> ids = new ArrayList<>();
+        for (WallpaperStore.Item item : wallpaperAdapter.items()) {
+            ids.add(item.id);
+        }
+        if (ids.isEmpty()) {
+            return;
+        }
+        int restored = WallpaperStore.restoreFromTrash(this, ids);
+        if (restored > 0) {
+            Toast.makeText(this, getString(R.string.trash_restored, restored), Toast.LENGTH_SHORT).show();
+        }
+        exitOrganizeMode();
+        refreshList();
+        refreshLibs();
+    }
+
+    /** 最近删除：清空前二次确认（彻底删除，不可恢复）。 */
+    private void confirmEmptyTrash() {
+        List<String> ids = new ArrayList<>();
+        for (WallpaperStore.Item item : wallpaperAdapter.items()) {
+            ids.add(item.id);
+        }
+        if (ids.isEmpty()) {
+            return;
+        }
+        AlertDialog dialog = new AppAlertDialogBuilder(this)
+                .setTitle(R.string.trash_empty_title)
+                .setMessage(getString(R.string.trash_empty_msg, ids.size()))
+                .setPositiveButton(R.string.trash_empty_confirm,
+                        (d, which) -> purgeTrashIds(ids))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+        Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        positive.setTextColor(getColor(R.color.danger));
+    }
+
+    /** 回收站内多选「永久删除」前二次确认。 */
+    private void confirmPurgeSelected(final List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            Toast.makeText(this, R.string.organize_none, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        AlertDialog dialog = new AppAlertDialogBuilder(this)
+                .setTitle(R.string.trash_purge_title)
+                .setMessage(getString(R.string.trash_purge_msg, ids.size()))
+                .setPositiveButton(R.string.delete_purge,
+                        (d, which) -> purgeTrashIds(ids))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+        Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        positive.setTextColor(getColor(R.color.danger));
+    }
+
+    /** 彻底删除回收站条目（后台线程删三份文件并清统计）。 */
+    private void purgeTrashIds(final List<String> ids) {
+        final List<String> copy = new ArrayList<>(ids);
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            final int deleted = WallpaperStore.purgeTrash(app, copy);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                for (String id : copy) {
+                    evictImages(id);
+                }
+                exitOrganizeMode();
+                refreshList();
+                refreshLibs();
+                if (deleted > 0) {
+                    Toast.makeText(MainActivity.this,
+                            getString(R.string.trash_purged, deleted), Toast.LENGTH_SHORT).show();
+                }
+            });
+        }, "trash-purge").start();
+    }
+
+    private void restoreDetailItem(WallpaperStore.Item item) {
+        if (item == null) {
+            return;
+        }
+        int restored = WallpaperStore.restoreFromTrash(this, Collections.singletonList(item.id));
+        if (restored > 0) {
+            Toast.makeText(this, getString(R.string.trash_restored, restored), Toast.LENGTH_SHORT).show();
+        }
+        refreshList();
+        refreshLibs();
+        refreshDetail();
+    }
+
+    /** 收藏虚拟库：定位到这张所属的真实库；多归属时列出多个库供选择。 */
+    private void locateFromFavorite(WallpaperStore.Item item) {
+        if (item == null) {
+            return;
+        }
+        final List<LibraryStore.Library> owners = new ArrayList<>();
+        for (String owner : item.libIds) {
+            if (LibraryStore.isVirtual(owner) || owner.isEmpty()) {
+                continue;
+            }
+            LibraryStore.Library lib = LibraryStore.get(this, owner);
+            if (lib != null) {
+                owners.add(lib);
+            }
+        }
+        if (owners.isEmpty()) {
+            Toast.makeText(this, R.string.locate_gone, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (owners.size() == 1) {
+            openLibraryAndLocate(owners.get(0).id, item.id);
+            return;
+        }
+        CharSequence[] names = new CharSequence[owners.size()];
+        for (int i = 0; i < owners.size(); i++) {
+            names[i] = owners.get(i).name;
+        }
+        new AppAlertDialogBuilder(this)
+                .setTitle(R.string.locate_pick_lib_title)
+                .setItems(names, (dialog, which) -> openLibraryAndLocate(owners.get(which).id, item.id))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** 详情页原图方式切换入口：复制 ↔ 仅链接；缺原图时选复制或仅链接重新关联。 */
+    private void showOriginalModeDialog(final WallpaperStore.Item item) {
+        if (item == null || LibraryStore.isTrash(detailLibId)) {
+            return;
+        }
+        boolean hasLocal = WallpaperStore.hasOriginal(this, item.id);
+        boolean hasLink = item.hasOriginalUri();
+        if (hasLink && !hasLocal) {
+            new AppAlertDialogBuilder(this)
+                    .setTitle(R.string.orig_mode_title)
+                    .setItems(new CharSequence[]{getString(R.string.orig_mode_to_copy)},
+                            (d, which) -> startRelinkCopy(item.id))
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+            return;
+        }
+        if (hasLocal) {
+            new AppAlertDialogBuilder(this)
+                    .setTitle(R.string.orig_mode_title)
+                    .setItems(new CharSequence[]{getString(R.string.orig_mode_to_link_repick)},
+                            (d, which) -> launchRelinkPicker(item.id, true))
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+            return;
+        }
+        new AppAlertDialogBuilder(this)
+                .setTitle(R.string.orig_mode_title)
+                .setItems(new CharSequence[]{
+                                getString(R.string.orig_mode_link_pick),
+                                getString(R.string.orig_mode_copy_pick)},
+                        (d, which) -> launchRelinkPicker(item.id, which == 0))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void launchRelinkPicker(String itemId, boolean linkOnly) {
+        relinkTargetId = itemId;
+        relinkLinkOnly = linkOnly;
+        PickVisualMediaRequest.Builder builder = new PickVisualMediaRequest.Builder();
+        builder.setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE);
+        relinkOriginalLauncher.launch(builder.build());
+    }
+
+    /** 链接 → 复制：从相册 URI 拷一份进 originals/ 并清 orig_uri。 */
+    private void startRelinkCopy(final String itemId) {
+        final Context app = getApplicationContext();
+        Toast.makeText(this, R.string.orig_mode_switching, Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final boolean ok = WallpaperStore.copyLinkedOriginalToStore(app, itemId);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                Toast.makeText(this, ok ? R.string.orig_mode_switched : R.string.link_original_failed,
+                        Toast.LENGTH_SHORT).show();
+                if (ok) {
+                    evictImages(itemId);
+                    refreshList();
+                    refreshDetail();
+                    if (detailInfoDrawer != null && detailInfoDrawer.isOpen()) {
+                        WallpaperStore.Item now = detailItem();
+                        if (now != null) {
+                            detailInfoDrawer.showInfo(now);
+                        }
+                    }
+                }
+            });
+        }, "orig-mode-copy").start();
+    }
+
+    private void onRelinkOriginalPicked(Uri uri) {
+        final String itemId = relinkTargetId;
+        final boolean linkOnly = relinkLinkOnly;
+        relinkTargetId = null;
+        if (uri == null || itemId == null) {
+            return;
+        }
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            final boolean ok = WallpaperStore.setOriginalFromUri(app, itemId, uri, linkOnly);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                Toast.makeText(this, ok ? R.string.orig_mode_switched : R.string.link_original_failed,
+                        Toast.LENGTH_SHORT).show();
+                if (ok) {
+                    evictImages(itemId);
+                    refreshList();
+                    refreshDetail();
+                    if (detailInfoDrawer != null && detailInfoDrawer.isOpen()) {
+                        WallpaperStore.Item now = detailItem();
+                        if (now != null) {
+                            detailInfoDrawer.showInfo(now);
+                        }
+                    }
+                }
+            });
+        }, "orig-mode-link").start();
+    }
+
     // ==================== 单张详情 ====================
 
     private void setupDetailPage() {
         detailToolbar = findViewById(R.id.toolbar_detail);
+        GlassSource detailGlassSource = findViewById(R.id.detail_glass_source);
+        View detailCrop = findViewById(R.id.btn_detail_crop);
+        if (detailCrop instanceof LiquidGlassButton) {
+            LiquidGlassButton glass = (LiquidGlassButton) detailCrop;
+            glass.setGlassSource(detailGlassSource);
+            glass.setCenteredIcon(R.drawable.ic_crop);
+        }
+        View detailHome = findViewById(R.id.btn_detail_home);
+        if (detailHome instanceof LiquidGlassButton) {
+            LiquidGlassButton glass = (LiquidGlassButton) detailHome;
+            glass.setGlassSource(detailGlassSource);
+            glass.setCenteredIcon(R.drawable.ic_home);
+        }
         detailPager = findViewById(R.id.pager_detail);
         detailAdapter = new DetailAdapter();
         detailPager.setAdapter(detailAdapter);
@@ -4207,6 +4548,12 @@ public class MainActivity extends AppCompatActivity {
                 confirmRemoveSelected(one);
             } else if (id == R.id.action_detail_preview) {
                 toggleDetailPreview();
+            } else if (id == R.id.action_detail_restore) {
+                restoreDetailItem(current);
+            } else if (id == R.id.action_detail_locate) {
+                locateFromFavorite(current);
+            } else if (id == R.id.action_detail_original_mode) {
+                showOriginalModeDialog(current);
             } else if (id == R.id.action_detail_delete) {
                 handleTrashClick(current);
             }
@@ -4239,7 +4586,7 @@ public class MainActivity extends AppCompatActivity {
         if (LibraryStore.isAll(libId)) {
             if (item != null) {
                 for (String owner : item.libIds) {
-                    if (!LibraryStore.isAll(owner) && LibraryStore.get(this, owner) != null) {
+                    if (!LibraryStore.isVirtual(owner) && LibraryStore.get(this, owner) != null) {
                         openLibraryAndLocate(owner, item.id);
                         return;
                     }
@@ -4360,20 +4707,39 @@ public class MainActivity extends AppCompatActivity {
                 detailPager.getCurrentItem() + 1, detailAdapter.items.size()));
         // 当值那张改不动也删不掉（闸门在 blockWhileInUse）：直接把两个入口置灰，别让人点了才知道
         boolean editable = Switcher.inUseWhere(this, item.id) == null;
+        boolean trash = LibraryStore.isTrash(detailLibId);
+        boolean favorite = LibraryStore.isFavorite(detailLibId);
+        boolean virtual = LibraryStore.isVirtual(detailLibId);
         findViewById(R.id.btn_detail_crop).setEnabled(editable);
         MenuItem delete = detailToolbar.getMenu().findItem(R.id.action_detail_delete);
         if (delete != null) {
-            delete.setEnabled(editable);
+            delete.setEnabled(trash || editable);
+            delete.setTitle(trash ? R.string.trash_purge_one : R.string.delete);
         }
-        // 从「全部壁纸」打开时没有「本库」：移动 / 从本库移出无从谈起，收起；复制到某个库照常可用
-        boolean fromAll = LibraryStore.isAll(detailLibId);
+        // 虚拟库没有「本库归属」：移动 / 复制 / 从本库移出收起；收藏给「定位到库」，最近删除给「恢复」
         MenuItem move = detailToolbar.getMenu().findItem(R.id.action_detail_move);
         if (move != null) {
-            move.setVisible(!fromAll);
+            move.setVisible(!virtual);
+        }
+        MenuItem copyItem = detailToolbar.getMenu().findItem(R.id.action_detail_copy);
+        if (copyItem != null) {
+            copyItem.setVisible(!virtual);
         }
         MenuItem unlink = detailToolbar.getMenu().findItem(R.id.action_detail_unlink);
         if (unlink != null) {
-            unlink.setVisible(!fromAll);
+            unlink.setVisible(!virtual);
+        }
+        MenuItem restore = detailToolbar.getMenu().findItem(R.id.action_detail_restore);
+        if (restore != null) {
+            restore.setVisible(trash);
+        }
+        MenuItem locate = detailToolbar.getMenu().findItem(R.id.action_detail_locate);
+        if (locate != null) {
+            locate.setVisible(favorite);
+        }
+        MenuItem originalMode = detailToolbar.getMenu().findItem(R.id.action_detail_original_mode);
+        if (originalMode != null) {
+            originalMode.setVisible(!trash);
         }
         refreshLiveMenu();
         if (detailInfoDrawer != null && detailInfoDrawer.isOpen()) {
@@ -4756,6 +5122,17 @@ public class MainActivity extends AppCompatActivity {
      * 此刻页两张卡、切换设置那一行画的是「这一面现在在屏的那张」，仍走 slotThumbId，不受封面影响。
      */
     String libCoverId(LibraryStore.Library lib) {
+        if (lib == null || LibraryStore.isTrash(lib.id)) {
+            // 最近删除不需要封面
+            return null;
+        }
+        if (LibraryStore.isFavorite(lib.id)) {
+            String cover = LibraryStore.coverId(this, lib.id);
+            if (cover != null) {
+                return cover;
+            }
+            return slotThumbId(lib.id, true);
+        }
         if (lib.cover != null) {
             WallpaperStore.Item item = WallpaperStore.get(this, lib.cover);
             if (item != null && item.inLib(lib.id)) {
@@ -4765,10 +5142,30 @@ public class MainActivity extends AppCompatActivity {
         return slotThumbId(lib.id, true);
     }
 
+    private boolean thumbIdValidForLib(String libId, String id) {
+        if (id == null || id.isEmpty() || LibraryStore.isTrash(libId)) {
+            return false;
+        }
+        if (LibraryStore.isFavorite(libId)) {
+            WallpaperStore.Item item = WallpaperStore.get(this, id);
+            return item != null && item.favorite && !item.isTrashed();
+        }
+        return true;
+    }
+
     String slotThumbId(String libId, boolean forHome) {
+        if (LibraryStore.isTrash(libId)) {
+            return null;
+        }
         String id = Switcher.getCurrent(this, libId, forHome);
+        if (!thumbIdValidForLib(libId, id)) {
+            id = null;
+        }
         if (id == null) {
             id = Switcher.getCurrent(this, libId, !forHome);
+            if (!thumbIdValidForLib(libId, id)) {
+                id = null;
+            }
         }
         if (id == null) {
             List<WallpaperStore.Item> items = WallpaperStore.loadByLib(this, libId);
@@ -4823,7 +5220,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         final String src = itemActionLibId();
-        if (src == null || LibraryStore.get(this, src) == null) {
+        if (src == null || LibraryStore.isVirtual(src) || LibraryStore.get(this, src) == null) {
             return;
         }
         final List<LibraryStore.Library> libs = LibraryStore.load(this);
@@ -4929,9 +5326,15 @@ public class MainActivity extends AppCompatActivity {
         refreshList();
         final List<String> touched = new ArrayList<>(ids);
         final String src = fromLibId;
+        final boolean removedFromLib = kind != ORGANIZE_COPY;
         new Thread(() -> {
             for (String id : touched) {
-                Switcher.reapplyIfCurrent(getApplicationContext(), src, id);
+                if (removedFromLib) {
+                    // 移动/移出/进最近删除：这张已不在来源库里，文件还在也要按「不在库」清指针
+                    Switcher.reapplyIfRemoved(getApplicationContext(), src, id);
+                } else {
+                    Switcher.reapplyIfCurrent(getApplicationContext(), src, id);
+                }
             }
         }, "reapply-organize").start();
         if (kind == ORGANIZE_COPY) {
@@ -4968,10 +5371,20 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         WallpaperStore.Item after = WallpaperStore.get(this, pinId);
-        if (after == null || after.libIds.isEmpty()) {
+        if (after == null || after.isTrashed() || after.libIds.isEmpty()) {
             return;
         }
-        PinnedWallpaper.set(this, after.libId, pinId);
+        String nextLib = null;
+        for (String owner : after.libIds) {
+            if (!LibraryStore.isVirtual(owner)) {
+                nextLib = owner;
+                break;
+            }
+        }
+        if (nextLib == null) {
+            return;
+        }
+        PinnedWallpaper.set(this, nextLib, pinId);
         refreshSettings();
         StatusNotifier.update(this);
     }

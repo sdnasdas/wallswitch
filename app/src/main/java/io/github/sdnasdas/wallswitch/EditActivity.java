@@ -23,6 +23,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.Lifecycle;
 
@@ -92,6 +93,10 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
     static volatile String lastTouchedId;
     // 裁剪源图文件：导入模式 = 收件箱文件；重编模式 = 库内全图
     private File sourceFile;
+    // 仅链接相册：裁剪源图为相册 content URI（与 sourceFile 二选一）
+    private Uri sourceUri;
+    /** 关联原图弹窗选了哪种方式（true = 仅链接相册）。 */
+    private boolean pendingLinkOnly;
     // 原图像素尺寸（区域解码要把取景框映射回原图坐标）
     private int originalWidth;
     private int originalHeight;
@@ -108,6 +113,10 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
     private ActivityResultLauncher<PickVisualMediaRequest> linkOriginalLauncher;
     /** 确认落盘是否在跑：跑着的时候再次确认/取消/关联原图都不接新活。 */
     private volatile boolean confirmRunning;
+    /** 取景页点「保存取景」后弹出的原图方式选择窗是否开着（防连点）。 */
+    private boolean origModeDialogShowing;
+    /** 这次落盘选的原图方式（true = 仅链接相册）。 */
+    private boolean confirmLinkOnly;
     private boolean loading = true;
     // 仅主线程读写：每次解码与销毁都推进代次，旧源结果不得覆盖当前取景。
     private int decodeGeneration;
@@ -121,6 +130,17 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_edit);
+        GlassSource editGlassSource = findViewById(R.id.edit_glass_source);
+        for (int id : new int[]{R.id.btn_cancel, R.id.btn_reset_crop, R.id.btn_home_preview,
+                R.id.btn_launcher_preview, R.id.btn_cancel_import, R.id.btn_full_format,
+                R.id.btn_confirm, R.id.btn_link_original}) {
+            View glassButton = findViewById(id);
+            if (glassButton instanceof LiquidGlassButton) {
+                ((LiquidGlassButton) glassButton).setGlassSource(editGlassSource);
+            } else if (glassButton instanceof LiquidGlassImageButton) {
+                ((LiquidGlassImageButton) glassButton).setGlassSource(editGlassSource);
+            }
+        }
         overlay = findViewById(R.id.launcher_overlay);
         cropView = findViewById(R.id.crop_view);
         Bundle editorState = getLastCustomNonConfigurationInstance() instanceof Bundle
@@ -344,17 +364,30 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
             sourceIsOriginal = true;
             return;
         }
+        WallpaperStore.Item item = WallpaperStore.get(this, itemId);
         if (WallpaperStore.hasOriginal(this, itemId)) {
             sourceFile = WallpaperStore.getOriginalFile(this, itemId);
+            sourceUri = null;
             sourceIsOriginal = true;
-            WallpaperStore.Item item = WallpaperStore.get(this, itemId);
             if (item != null && item.hasCropRect()) {
                 pendingRestoreRect = new RectF(item.cropLeft, item.cropTop,
                         item.cropRight, item.cropBottom);
             }
             return;
         }
+        if (item != null && item.hasOriginalUri()) {
+            // 仅链接相册：源图直接读相册 URI；打不开时在 startDecode 里退回成品图（缺原图处理）
+            sourceFile = null;
+            sourceUri = Uri.parse(item.origUri);
+            sourceIsOriginal = true;
+            if (item.hasCropRect()) {
+                pendingRestoreRect = new RectF(item.cropLeft, item.cropTop,
+                        item.cropRight, item.cropBottom);
+            }
+            return;
+        }
         sourceFile = WallpaperStore.getFullFile(this, itemId);
+        sourceUri = null;
         sourceIsOriginal = false;
         pendingRestoreRect = null;
     }
@@ -363,25 +396,57 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
     private void startDecode() {
         final int generation = ++decodeGeneration;
         final File decodeSource = sourceFile;
+        final Uri decodeUri = sourceUri;
         setLoading(true);
         new Thread(() -> {
             // 批量导入时会连开好几轮编辑页，解码跑后台优先级压峰值功耗（发热），略慢一点点
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
             Bitmap result = null;
+            int width = 0;
+            int height = 0;
+            boolean usedFallbackFile = false;
+            File fallbackFile = null;
             try {
-                // 尺寸与预览位图必须读同一份源；文件头 IO 也不占主线程。
-                BitmapFactory.decodeFile(decodeSource.getAbsolutePath(), bounds);
-                result = WallpaperStore.decodeCropSource(EditActivity.this, decodeSource);
+                if (decodeUri != null) {
+                    // 仅链接相册：从相册 URI 读尺寸与预览位图；URI 打不开/被撤权 → 退回成品图源（缺原图）
+                    int[] bounds = WallpaperStore.decodeBounds(EditActivity.this, decodeUri);
+                    width = bounds[0];
+                    height = bounds[1];
+                    result = WallpaperStore.decodeCropSource(EditActivity.this, decodeUri);
+                    if (result == null || width <= 0 || height <= 0) {
+                        if (result != null && !result.isRecycled()) {
+                            result.recycle();
+                        }
+                        result = null;
+                        usedFallbackFile = true;
+                        fallbackFile = WallpaperStore.getFullFile(EditActivity.this, itemId);
+                        BitmapFactory.Options fb = new BitmapFactory.Options();
+                        fb.inJustDecodeBounds = true;
+                        BitmapFactory.decodeFile(fallbackFile.getAbsolutePath(), fb);
+                        width = fb.outWidth;
+                        height = fb.outHeight;
+                        result = WallpaperStore.decodeCropSource(EditActivity.this, fallbackFile);
+                    }
+                } else {
+                    // 尺寸与预览位图必须读同一份源；文件头 IO 也不占主线程。
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(decodeSource.getAbsolutePath(), bounds);
+                    width = bounds.outWidth;
+                    height = bounds.outHeight;
+                    result = WallpaperStore.decodeCropSource(EditActivity.this, decodeSource);
+                }
             } catch (Exception | OutOfMemoryError ignored) {
                 // 与解码返回 null 一样，由主线程统一提示失败并退出。
             }
             final Bitmap decoded = result;
-            final int width = bounds.outWidth;
-            final int height = bounds.outHeight;
+            final int finalWidth = width;
+            final int finalHeight = height;
+            final boolean fallback = usedFallbackFile;
+            final File finalFallbackFile = fallbackFile;
             runOnUiThread(() -> {
                 if (generation != decodeGeneration || decodeSource != sourceFile
+                        || !java.util.Objects.equals(decodeUri, sourceUri)
                         || isFinishing() || isDestroyed()) {
                     if (decoded != null) {
                         decoded.recycle();
@@ -396,8 +461,15 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
                     finish();
                     return;
                 }
-                originalWidth = width;
-                originalHeight = height;
+                if (fallback) {
+                    // 链接失效：按「缺原图」处理，源退回成品图，并露出现有的「关联原图」入口
+                    sourceFile = finalFallbackFile;
+                    sourceUri = null;
+                    sourceIsOriginal = false;
+                    pendingRestoreRect = null;
+                }
+                originalWidth = finalWidth;
+                originalHeight = finalHeight;
                 cropView.setBitmap(decoded);
                 applyPendingRestore();
                 applyEditorFrame();
@@ -489,9 +561,26 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         if (loading || confirmRunning || itemId == null || linkOriginalLauncher == null) {
             return;
         }
-        PickVisualMediaRequest.Builder builder = new PickVisualMediaRequest.Builder();
-        builder.setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE);
-        linkOriginalLauncher.launch(builder.build());
+        final int[] choice = {WallpaperStore.originalImportLinkOnly(this) ? 1 : 0};
+        new AppAlertDialogBuilder(this)
+                .setTitle(R.string.orig_mode_title)
+                .setSingleChoiceItems(new CharSequence[]{
+                        getString(R.string.orig_mode_copy),
+                        getString(R.string.orig_mode_link)}, choice[0],
+                        (dialog, which) -> choice[0] = which)
+                .setPositiveButton(R.string.confirm, (dialog, which) -> {
+                    if (loading || confirmRunning || itemId == null || linkOriginalLauncher == null) {
+                        return;
+                    }
+                    boolean linkOnly = choice[0] == 1;
+                    WallpaperStore.setOriginalImportLinkOnly(this, linkOnly);
+                    pendingLinkOnly = linkOnly;
+                    PickVisualMediaRequest.Builder builder = new PickVisualMediaRequest.Builder();
+                    builder.setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE);
+                    linkOriginalLauncher.launch(builder.build());
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     /**
@@ -504,9 +593,10 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
             return;
         }
         setLoading(true);
+        final boolean linkOnly = pendingLinkOnly;
         final Context appCtx = getApplicationContext();
         new Thread(() -> {
-            final boolean linked = WallpaperStore.linkOriginal(appCtx, itemId, uri);
+            final boolean linked = WallpaperStore.setOriginalFromUri(appCtx, itemId, uri, linkOnly);
             runOnUiThread(() -> {
                 if (linked) {
                     lastTouchedId = itemId;
@@ -519,7 +609,13 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
                     Toast.makeText(this, R.string.link_original_failed, Toast.LENGTH_SHORT).show();
                     return;
                 }
-                sourceFile = WallpaperStore.getOriginalFile(this, itemId);
+                if (linkOnly) {
+                    sourceFile = null;
+                    sourceUri = uri;
+                } else {
+                    sourceFile = WallpaperStore.getOriginalFile(this, itemId);
+                    sourceUri = null;
+                }
                 sourceIsOriginal = true;
                 pendingRestoreRect = null;
                 startDecode();
@@ -578,9 +674,52 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
      * {@link #exportByRegion}/{@link #saveCropRectIfNeeded} 都要读视图状态，后台线程不摸视图。
      */
     private void onConfirm() {
-        if (loading || confirmRunning) {
+        if (loading || confirmRunning || origModeDialogShowing) {
             return;
         }
+        // 相册选进来的图：点「保存取景」后才弹窗选原图是复制到应用还是仅链接相册
+        if (itemId == null && WallpaperStore.pendingOrigUri(this, inboxId) != null) {
+            showOrigModeDialogThenConfirm();
+            return;
+        }
+        continueConfirm(false);
+    }
+
+    /** 点「保存取景」后先问原图方式（默认复制、记住上次选择）；取消则留在取景页。 */
+    private void showOrigModeDialogThenConfirm() {
+        origModeDialogShowing = true;
+        final int[] choice = {WallpaperStore.originalImportLinkOnly(this) ? 1 : 0};
+        final AlertDialog dialog = new AppAlertDialogBuilder(this)
+                .setTitle(R.string.orig_mode_title)
+                .setSingleChoiceItems(new CharSequence[]{
+                        getString(R.string.orig_mode_copy),
+                        getString(R.string.orig_mode_link)}, choice[0],
+                        (d, which) -> choice[0] = which)
+                .setPositiveButton(R.string.confirm, null)
+                .setNegativeButton(R.string.cancel, null)
+                .create();
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                boolean linkOnly = choice[0] == 1;
+                WallpaperStore.setOriginalImportLinkOnly(this, linkOnly);
+                origModeDialogShowing = false;
+                dialog.dismiss();
+                if (loading || confirmRunning || isFinishing() || isDestroyed()) {
+                    return;
+                }
+                continueConfirm(linkOnly);
+            });
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+                origModeDialogShowing = false;
+                dialog.dismiss();
+            });
+        });
+        dialog.setOnCancelListener(d -> origModeDialogShowing = false);
+        dialog.show();
+    }
+
+    private void continueConfirm(final boolean linkOnly) {
+        confirmLinkOnly = linkOnly;
         if (itemId == null) {
             // 从某个库里导入的那批，目标库已经在导入时定好，直接落盘
             if (libId != null) {
@@ -677,10 +816,11 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         int srcH = cropView.getSourceHeight();
         final Context appCtx = getApplicationContext();
         final float brightness = editBrightness;
+        final boolean linkOnly = confirmLinkOnly;
         new Thread(() -> {
             // 落盘链（区域解码 + 编码 + 缩略图）是数秒级重活，后台优先级换更低的发热
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-            confirmInBackground(appCtx, visible, hasVisible, srcW, srcH, fork, brightness);
+            confirmInBackground(appCtx, visible, hasVisible, srcW, srcH, fork, brightness, linkOnly);
         }, "edit-confirm").start();
     }
 
@@ -699,8 +839,9 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
 
     /** 落盘链主体（后台线程）：导出 → 入库/覆盖/分叉 → 记构图，收尾回主线程报结果并关页。 */
     private void confirmInBackground(Context appCtx, RectF visible, boolean hasVisible,
-                                     int srcW, int srcH, boolean fork, float brightness) {
-        Bitmap result = hasVisible ? exportByRegion(visible, srcW, srcH) : null;
+                                     int srcW, int srcH, boolean fork, float brightness,
+                                     boolean linkOnly) {
+        Bitmap result = hasVisible ? exportByRegion(appCtx, visible, srcW, srcH) : null;
         if (result == null) {
             result = cropFallbackOnUi();
         }
@@ -750,7 +891,7 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
                     }, "reapply-wallpaper").start();
                 }
             } else {
-                WallpaperStore.confirmImport(appCtx, inboxId, result, libId);
+                WallpaperStore.confirmImport(appCtx, inboxId, result, libId, linkOnly);
                 touchedId = inboxId;
                 saved = true;
                 WallpaperStore.setBrightness(appCtx, inboxId, brightness);
@@ -814,7 +955,7 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
      * 放得越大，可见区域在原图上越小 —— 但取的是原图原生像素，所以始终能给出满屏幕分辨率，
      * 不再受「事先解码了一张多大的图」限制。取景框与解码图尺寸由调用方（主线程）量好传入。
      */
-    private Bitmap exportByRegion(RectF visible, int srcW, int srcH) {
+    private Bitmap exportByRegion(Context ctx, RectF visible, int srcW, int srcH) {
         if (originalWidth <= 0 || originalHeight <= 0 || srcW <= 0 || srcH <= 0) {
             return null;
         }
@@ -828,6 +969,9 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
                 Math.min(originalHeight, (int) Math.ceil(visible.bottom * ky)));
         if (region.width() <= 0 || region.height() <= 0) {
             return null;
+        }
+        if (sourceUri != null) {
+            return WallpaperStore.decodeRegion(ctx, sourceUri, region, maxDim);
         }
         return WallpaperStore.decodeRegion(sourceFile, region, maxDim);
     }
@@ -874,11 +1018,12 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         syncPreviewButton();
     }
 
-    /** 开着时键亮、关着时半透明，一眼看出现在叠没叠。 */
+    /** 开着时键高亮、关着时常态；不再用整体半透明，保持玻璃质感与图标清晰。 */
     private void syncPreviewButton() {
         View toggle = findViewById(R.id.btn_launcher_preview);
         if (toggle != null && overlay != null) {
-            toggle.setAlpha(overlay.getVisibility() == View.VISIBLE ? 1f : 0.6f);
+            toggle.setAlpha(1f);
+            toggle.setSelected(overlay.getVisibility() == View.VISIBLE);
         }
     }
 
@@ -945,18 +1090,28 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
             return;
         }
         final File file = sourceFile;
+        final Uri uri = sourceUri;
         final int generation = ++decodeGeneration;
         setLoading(true);
         new Thread(() -> {
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
             Bitmap decoded = null;
             try {
-                decoded = WallpaperStore.decodeCropSource(getApplicationContext(), file);
+                if (uri != null) {
+                    decoded = WallpaperStore.decodeCropSource(getApplicationContext(), uri);
+                    if (decoded == null) {
+                        decoded = WallpaperStore.decodeCropSource(getApplicationContext(),
+                                WallpaperStore.getFullFile(getApplicationContext(), itemId));
+                    }
+                } else {
+                    decoded = WallpaperStore.decodeCropSource(getApplicationContext(), file);
+                }
             } catch (Exception | OutOfMemoryError ignored) {
             }
             final Bitmap preview = decoded;
             runOnUiThread(() -> {
                 if (generation != decodeGeneration || file != sourceFile
+                        || !java.util.Objects.equals(uri, sourceUri)
                         || isFinishing() || isDestroyed()) {
                     if (preview != null) {
                         preview.recycle();

@@ -305,6 +305,8 @@ public final class BackupStore {
             // 的缓存回填 —— 这里明着作废一次，不靠"长度/修改时间总会变"去赌
             WallpaperStore.invalidateCache();
             dropMissingImages(context);
+            // 跨设备的 content URI 无效：链接原图还原为「缺原图」存量壁纸（原库/回收站状态不动）
+            WallpaperStore.clearOriginalUris(context);
             retagUnknownLibs(context, restoredLibIds);
             LibraryStore.load(context);
             TimerScheduler.cancelRetiredOnlineWork(context);
@@ -431,7 +433,8 @@ public final class BackupStore {
             boolean changed = false;
             for (WallpaperStore.Item item : items) {
                 for (String lid : new java.util.ArrayList<>(item.libIds)) {
-                    if (!libIds.contains(lid)) {
+                    // __trash__ 是回收站特殊归属（不在 libraries.json 里）：纳入白名单，保留回收站状态
+                    if (!libIds.contains(lid) && !LibraryStore.isTrash(lid)) {
                         item.leaveLib(lid);
                         changed = true;
                     }

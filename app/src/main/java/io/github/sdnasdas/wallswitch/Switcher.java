@@ -541,13 +541,43 @@ public class Switcher {
      * 所以这里顺带把「全部壁纸」那套也查一遍 —— 否则一面挂着全局播放时，重编/删掉当前这张不会跟着上屏。
      */
     public static void reapplyIfCurrent(Context ctx, String libId, String wallpaperId) {
-        reapplyOne(ctx, libId, wallpaperId);
+        reapplyOne(ctx, libId, wallpaperId, false);
         if (!LibraryStore.isAll(libId)) {
-            reapplyOne(ctx, LibraryStore.ALL_ID, wallpaperId);
+            reapplyOne(ctx, LibraryStore.ALL_ID, wallpaperId, false);
         }
         // 覆盖路径不走 applyById（指针没动），通知里的大图标/标题要单独刷一次；
         // 小组件同样要跟一遍 —— 控制台小组件会显示当前这张，覆盖后指针没动、原先没人叫它刷新，
         // 格子里就会停在覆盖前的旧图（1×1 那格只有个固定图标，所以这条缺口一直没显形）
+        StatusNotifier.update(ctx);
+        WidgetProvider.updateWidget(ctx);
+    }
+
+    /**
+     * 条目被移入最近删除 / 移出库后，明知道它已不在该库（文件还在盘上）：
+     * 按「已删除」处理 —— 清指针并在屏时推进到下一张。同时核对「全部壁纸」与「收藏」虚拟库的指针。
+     */
+    public static void reapplyIfRemoved(Context ctx, String libId, String wallpaperId) {
+        // 调用方指定的库确定已移除这张：强制按删除处理该库指针
+        reapplyOne(ctx, libId, wallpaperId, true);
+        if (!LibraryStore.isAll(libId)) {
+            WallpaperStore.Item item = WallpaperStore.get(ctx, wallpaperId);
+            boolean inAll = false;
+            if (item != null && !item.isTrashed()) {
+                for (String owner : item.libIds) {
+                    if (!LibraryStore.isVirtual(owner) && LibraryStore.get(ctx, owner) != null) {
+                        inAll = true;
+                        break;
+                    }
+                }
+            }
+            if (!inAll) {
+                reapplyOne(ctx, LibraryStore.ALL_ID, wallpaperId, true);
+            }
+            boolean inFav = item != null && item.favorite && !item.isTrashed();
+            if (!inFav) {
+                reapplyOne(ctx, LibraryStore.FAVORITE_ID, wallpaperId, true);
+            }
+        }
         StatusNotifier.update(ctx);
         WidgetProvider.updateWidget(ctx);
     }
@@ -559,18 +589,29 @@ public class Switcher {
      */
     public static void repairAllPointers(Context ctx) {
         for (boolean forHome : new boolean[]{true, false}) {
-            String current = getCurrent(ctx, LibraryStore.ALL_ID, forHome);
-            if (current == null) {
-                continue;
-            }
-            File full = WallpaperStore.getFullFile(ctx, current);
-            if (full == null || !full.exists()) {
-                reapplyIfCurrent(ctx, LibraryStore.ALL_ID, current);
+            for (String libId : new String[]{LibraryStore.ALL_ID, LibraryStore.FAVORITE_ID}) {
+                String current = getCurrent(ctx, libId, forHome);
+                if (current == null) {
+                    continue;
+                }
+                File full = WallpaperStore.getFullFile(ctx, current);
+                boolean present = false;
+                if (full != null && full.exists()) {
+                    for (WallpaperStore.Item item : WallpaperStore.loadByLib(ctx, libId)) {
+                        if (item.id.equals(current)) {
+                            present = true;
+                            break;
+                        }
+                    }
+                }
+                if (!present) {
+                    reapplyOne(ctx, libId, current, true);
+                }
             }
         }
     }
 
-    private static void reapplyOne(Context ctx, String libId, String wallpaperId) {
+    private static void reapplyOne(Context ctx, String libId, String wallpaperId, boolean forceRemoved) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         for (boolean forHome : new boolean[]{true, false}) {
             if (!forHome && lockFollowsHome(ctx)) {
@@ -581,7 +622,7 @@ public class Switcher {
                 continue;
             }
             File full = WallpaperStore.getFullFile(ctx, wallpaperId);
-            boolean deleted = full == null || !full.exists();
+            boolean deleted = forceRemoved || full == null || !full.exists();
             boolean onScreen = TakeoverManager.isEnabled(ctx)
                     && LibraryStore.ownsScope(ctx, libId, forHome);
             if (deleted) {

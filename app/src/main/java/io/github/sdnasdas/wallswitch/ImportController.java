@@ -55,7 +55,7 @@ final class ImportController {
         return bulkChoiceShowing || bulkImportRunning;
     }
 
-    /** 打开系统相册多选。 */
+    /** 打开系统相册多选；原图是复制还是仅链接，等取景页点「保存取景」后再选。 */
     void launchPicker() {
         PickVisualMediaRequest.Builder builder = new PickVisualMediaRequest.Builder();
         builder.setMediaType(ActivityResultContracts.PickVisualMedia.ImageAndVideo.INSTANCE);
@@ -82,7 +82,16 @@ final class ImportController {
             ArrayList<String> imported = new ArrayList<>();
             for (Uri uri : uris) {
                 try {
-                    imported.add(WallpaperStore.importToInbox(a, uri).id);
+                    // 相册选图时先把持久化读权限拿到手（之后在取景页选了「仅链接」直接可用）
+                    try {
+                        a.getContentResolver().takePersistableUriPermission(uri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (Exception ignored) {
+                    }
+                    String id = WallpaperStore.importToInbox(a, uri).id;
+                    // 相册来源都先记下原始 URI；取景页点「保存取景」后再决定复制还是仅链接
+                    WallpaperStore.putPendingOrigUri(a, id, uri.toString());
+                    imported.add(id);
                     success++;
                 } catch (Exception e) {
                     failed++;
@@ -274,7 +283,10 @@ final class ImportController {
                     Bitmap cropped = region == null ? null
                             : WallpaperStore.decodeRegion(inbox, region, maxDim);
                     try {
-                        WallpaperStore.confirmImport(app, id, cropped, libId);
+                        // 批量默认导入没有取景页可弹窗：沿用上次在取景页选过的原图方式（默认复制；
+                        // 外部分享/直链没有待定 URI，confirmImport 内部会按复制处理）
+                        WallpaperStore.confirmImport(app, id, cropped, libId,
+                                WallpaperStore.originalImportLinkOnly(app));
                         if (cropped != null && region != null) {
                             WallpaperStore.saveCropRect(app, id, bounds.outWidth, bounds.outHeight,
                                     region.left, region.top, region.right, region.bottom);

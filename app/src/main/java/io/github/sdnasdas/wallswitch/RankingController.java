@@ -125,8 +125,8 @@ final class RankingController {
             long total = 0;
             for (WallpaperStats.Entry entry : entries) {
                 WallpaperStore.Item item = WallpaperStore.get(app, entry.id());
-                if (item == null) {
-                    // 统计键还在、图已不在库里（理论上 forget 会跟着删），不占名次
+                if (item == null || item.isTrashed()) {
+                    // 统计键还在、图已不在库里（落进最近删除的图统计保留但不进排行），不占名次
                     continue;
                 }
                 RankRow row = new RankRow();
@@ -175,7 +175,7 @@ final class RankingController {
     /** 定位进库用第一个真实归属库；「全部壁纸」是虚拟库进不去，跳过。 */
     private static String firstRealLibId(WallpaperStore.Item item) {
         for (String owner : item.libIds) {
-            if (!LibraryStore.isAll(owner) && !owner.isEmpty()) {
+            if (!LibraryStore.isVirtual(owner) && !owner.isEmpty()) {
                 return owner;
             }
         }

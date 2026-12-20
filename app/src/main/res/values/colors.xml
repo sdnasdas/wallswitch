@@ -21,6 +21,11 @@
     <color name="image_control_bg">#33FFFFFF</color>
     <!-- 调整取景页直接贴在原图上的浮动键底色（圆键与胶囊键共用），取代原来上下两整条 #B3000000 -->
     <color name="edit_float_bg">#80000000</color>
+    <!-- 取景页 / 单张详情页按钮的液态玻璃：较深的半透明着色保证白字在任意亮暗图上都清晰，
+         高光/描边沿用同一套玻璃语言；低版本退回上下渐变 + 渐变描边 -->
+    <color name="glass_button_tint">#8C000000</color>
+    <color name="glass_button_fallback_top">#99000000</color>
+    <color name="glass_button_fallback_bottom">#73000000</color>
     <!-- 详情页上滑「详细信息」抽屉里的分组卡片（深浅档都用玻璃上的中性半透，不随主题翻） -->
     <color name="detail_drawer_group_bg">#1FFFFFFF</color>
     <!-- 多选「已勾选」专用蓝（用户点名要蓝勾：中性灰勾在照片上不显眼）。全局仍是中性灰，

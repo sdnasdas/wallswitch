@@ -47,45 +47,6 @@ public class DetailInfoDrawer extends LinearLayout {
     /** 抽屉占父容器（整屏）高度的比例；先暂定一半，之后要调只改这里。 */
     private static final float HEIGHT_FRACTION = 0.5f;
 
-    private static final String SHADER =
-            "uniform shader content;\n"
-            + "uniform float2 size;\n"
-            + "uniform float radius;\n"
-            + "uniform float band;\n"
-            + "uniform float strength;\n"
-            + "uniform float4 tint;\n"
-            + "uniform float highlight;\n"
-            + "uniform float shade;\n"
-            + "float roundRect(float2 p, float2 h, float r) {\n"
-            + "    float rr = p.y > 0.0 ? 0.0 : r;\n"
-            + "    float2 q = abs(p) - h + rr;\n"
-            + "    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rr;\n"
-            + "}\n"
-            + "half4 main(float2 coord) {\n"
-            + "    float2 h = size * 0.5;\n"
-            + "    float2 p = coord - h;\n"
-            + "    float d = roundRect(p, h, radius);\n"
-            + "    if (d > 0.0) {\n"
-            + "        return content.eval(coord);\n"
-            + "    }\n"
-            + "    float2 n = float2(\n"
-            + "        roundRect(p + float2(1.0, 0.0), h, radius) - roundRect(p - float2(1.0, 0.0), h, radius),\n"
-            + "        roundRect(p + float2(0.0, 1.0), h, radius) - roundRect(p - float2(0.0, 1.0), h, radius));\n"
-            + "    n = n / max(length(n), 0.0001);\n"
-            + "    float edge = 1.0 - clamp(-d / band, 0.0, 1.0);\n"
-            + "    edge = edge * edge;\n"
-            + "    float2 src = coord - n * edge * strength;\n"
-            + "    src = clamp(src, float2(0.5), size - 0.5);\n"
-            + "    float4 c = float4(content.eval(src));\n"
-            + "    c.rgb = mix(c.rgb, tint.rgb, tint.a);\n"
-            + "    float line = 1.0 - smoothstep(0.0, 1.6, -d);\n"
-            + "    float lit = clamp(dot(n, float2(-0.35, -0.94)), 0.0, 1.0);\n"
-            + "    float back = clamp(dot(n, float2(0.35, 0.94)), 0.0, 1.0);\n"
-            + "    c.rgb += highlight * (line * (0.55 + 0.45 * lit) + 0.15 * edge * lit);\n"
-            + "    c.rgb -= shade * edge * back;\n"
-            + "    return half4(half3(clamp(c.rgb, 0.0, 1.0)), 1.0);\n"
-            + "}\n";
-
     private final Paint fallback = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path outlinePath = new Path();
@@ -98,7 +59,6 @@ public class DetailInfoDrawer extends LinearLayout {
     private GlassSource source;
     private RenderNode glassNode;
     private RuntimeShader shader;
-    private RenderEffect blur;
 
     private View handleRow;
     private View closeButton;
@@ -384,40 +344,20 @@ public class DetailInfoDrawer extends LinearLayout {
             return;
         }
         Context c = getContext();
-        int tint = c.getColor(R.color.image_tool_bg);
-        try {
-            RuntimeShader s = new RuntimeShader(SHADER);
-            s.setFloatUniform("size", w, h);
-            s.setFloatUniform("radius", cornerRadiusPx);
-            s.setFloatUniform("band", dp(10));
-            s.setFloatUniform("strength", dp(8));
-            s.setFloatUniform("tint", Color.red(tint) / 255f, Color.green(tint) / 255f,
-                    Color.blue(tint) / 255f, Color.alpha(tint) / 255f);
-            s.setFloatUniform("highlight",
-                    Color.alpha(c.getColor(R.color.nav_glass_highlight)) / 255f);
-            s.setFloatUniform("shade", Color.alpha(c.getColor(R.color.nav_glass_shade)) / 255f);
-            float radius = dp(8);
-            blur = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP);
-            if (glassNode == null) {
-                glassNode = new RenderNode("detail-info-glass");
-            }
-            glassNode.setRenderEffect(RenderEffect.createChainEffect(
-                    RenderEffect.createRuntimeShaderEffect(s, "content"), blur));
-            shader = s;
-        } catch (IllegalArgumentException e) {
-            Log.w(TAG, "glass shader unavailable", e);
-        }
-    }
-
-    /** 降级路径的描边：从顶到底的渐变（顶亮底暗）。 */
-    private void buildRim(int h) {
-        if (h <= 0) {
+        shader = LiquidGlass.createShader(c, w, h, cornerRadiusPx,
+                c.getColor(R.color.image_tool_bg), true, 0f);
+        if (shader == null) {
             return;
         }
-        int strong = getContext().getColor(R.color.image_control_bg);
-        int weak = Color.argb(Color.alpha(strong) / 3, Color.red(strong), Color.green(strong),
-                Color.blue(strong));
-        rim.setShader(new LinearGradient(0f, 0f, 0f, h, strong, weak, Shader.TileMode.CLAMP));
+        if (glassNode == null) {
+            glassNode = new RenderNode("detail-info-glass");
+        }
+        LiquidGlass.applyEffect(glassNode, shader, c);
+    }
+
+    /** 降级路径的描边：从顶到底的渐变（顶亮底暗），统一走公共玻璃定义。 */
+    private void buildRim(int h) {
+        LiquidGlass.buildFallbackRim(rim, getContext(), h, 0f);
     }
 
     @Override
@@ -435,20 +375,8 @@ public class DetailInfoDrawer extends LinearLayout {
     }
 
     private boolean drawGlass(Canvas canvas, int w, int h) {
-        if (Build.VERSION.SDK_INT < 33 || shader == null || source == null || source.node() == null
-                || !canvas.isHardwareAccelerated()) {
-            return false;
-        }
-        getLocationInWindow(here);
-        source.getLocationInWindow(there);
-        glassNode.setPosition(0, 0, w, h);
-        RecordingCanvas recording = glassNode.beginRecording();
-        recording.drawColor(getContext().getColor(R.color.viewer_bg));
-        recording.translate(there[0] - here[0], there[1] - here[1]);
-        recording.drawRenderNode(source.node());
-        glassNode.endRecording();
-        canvas.drawRenderNode(glassNode);
-        return true;
+        return LiquidGlass.drawGlass(canvas, this, source, glassNode, shader, w, h,
+                R.color.viewer_bg, here, there);
     }
 
     // ---- 抽屉内只做竖向滚动；滚动到顶后继续下滑即跟手收起（顶部把手行仍可拖） ----

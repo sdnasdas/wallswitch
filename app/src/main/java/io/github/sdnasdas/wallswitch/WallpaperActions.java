@@ -200,7 +200,10 @@ final class WallpaperActions {
                     ? LibraryStore.ALL_ID : libId;
             WallpaperStore.Item live = WallpaperStore.get(app, item.id);
             boolean valid = LibraryStore.get(app, effectiveLibId) != null && live != null
-                    && (LibraryStore.isAll(effectiveLibId) || live.inLib(effectiveLibId));
+                    && (LibraryStore.isAll(effectiveLibId)
+                    || (LibraryStore.isFavorite(effectiveLibId)
+                            ? live.favorite && !live.isTrashed()
+                            : live.inLib(effectiveLibId)));
             if (!valid) {
                 result.append(scope).append(a.getString(R.string.design_apply_missing)).append('\n');
                 continue;
@@ -284,20 +287,20 @@ final class WallpaperActions {
     }
 
     /**
-     * 长按浮出的红垃圾桶。多归属之后这一按的破坏面比过去大：删的是那几库共用的那一份文件，
-     * 别的库里那张也一起没，所以只在「还挂在别的库」时拦一道，把两个出口摆明给他选；
-     * 只挂在本库的照旧一键直接删（v3.115 之前的手感不动）。
-     *
-     * <p>「解除本库关联」走的是整理态那一条移出链路（那张还挂在别的库，所以一张图都不会被删），
-     * 图钉跟随与逐归属的当前指针核对都在里面，不在这里立第二份收尾。
+     * 详情页/长按的删除入口：
+     * - 在最近删除里：永久删除（二次确认，删三份文件并清统计）；
+     * - 其它：移入最近删除（文件与统计保留，可从「最近删除」恢复或彻底删除）。
      */
     void handleTrashClick(final WallpaperStore.Item item) {
-        // 彻底删除会连成品图文件一起没，当值那张不许动（下面的「解除本库关联」不碰文件，照旧放行）
         if (a.blockWhileInUse(item)) {
             return;
         }
         final String src = a.itemActionLibId();
         if (src == null) {
+            return;
+        }
+        if (LibraryStore.isTrash(src)) {
+            confirmPurgeTrashItem(item);
             return;
         }
         StringBuilder others = new StringBuilder();
@@ -307,8 +310,8 @@ final class WallpaperActions {
                 continue;
             }
             LibraryStore.Library lib = LibraryStore.get(a, libId);
-            if (lib == null) {
-                // 归属指向一个已经不在了的库：不该数进「还挂在哪儿」里，那种条目还原时会兜底
+            if (lib == null || LibraryStore.isVirtual(libId)) {
+                // 归属指向一个已经不在了的库 / 虚拟库：不数进「还挂在哪儿」里
                 continue;
             }
             if (others.length() > 0) {
@@ -317,64 +320,95 @@ final class WallpaperActions {
             others.append("「").append(lib.name).append("」");
             otherCount++;
         }
-        if (others.length() == 0) {
-            // 只挂在本库：删了就是彻底删除，v3.189 起同样要二次确认（以前是一键直接删）
-            LibraryStore.Library own = LibraryStore.get(a, src);
-            confirmPurge(item, own == null || LibraryStore.isAll(src)
-                    ? a.getString(R.string.delete_all_single_msg)
-                    : a.getString(R.string.delete_single_msg, own.name));
-            return;
-        }
-        if (LibraryStore.isAll(src)) {
-            // 从「全部壁纸」打开的详情（v3.184）：没有「本库」可解除，只给彻底删除一个出口 ——
-            // 想只从某个库拿掉得去那个库里做。只挂一个库时也要确认（v3.189）
+        if (LibraryStore.isAll(src) || LibraryStore.isFavorite(src)) {
             if (otherCount <= 1) {
-                confirmPurge(item, a.getString(R.string.delete_all_single_msg));
+                confirmMoveToTrash(item, a.getString(R.string.delete_all_single_msg));
                 return;
             }
             AlertDialog dialog = new AppAlertDialogBuilder(a)
                     .setTitle(R.string.delete_confirm_title)
                     .setMessage(a.getString(R.string.delete_confirm_all_msg,
                             others.toString(), otherCount))
-                    .setPositiveButton(R.string.delete_purge, (d, which) -> deleteWallpaperEverywhere(item))
+                    .setPositiveButton(R.string.delete_to_trash,
+                            (d, which) -> moveWallpaperToTrash(item))
                     .setNegativeButton(R.string.cancel, null)
                     .show();
             Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             positive.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_delete, 0, 0, 0);
-            positive.setCompoundDrawableTintList(ColorStateList.valueOf(a.getColor(R.color.danger)));
             positive.setTextColor(a.getColor(R.color.danger));
+            return;
+        }
+        if (others.length() == 0) {
+            LibraryStore.Library own = LibraryStore.get(a, src);
+            confirmMoveToTrash(item, own == null || LibraryStore.isAll(src)
+                    ? a.getString(R.string.delete_all_single_msg)
+                    : a.getString(R.string.delete_single_msg, own.name));
             return;
         }
         AlertDialog dialog = new AppAlertDialogBuilder(a)
                 .setTitle(R.string.delete_confirm_title)
-                // 个数只数点得出名字的那些：连同本库，文案里的数字与列出的库必须对得上
                 .setMessage(a.getString(R.string.delete_confirm_msg,
                         others.toString(), otherCount + 1))
-                .setPositiveButton(R.string.delete_purge, (d, which) -> deleteWallpaperEverywhere(item))
+                .setPositiveButton(R.string.delete_to_trash,
+                        (d, which) -> moveWallpaperToTrash(item))
                 .setNegativeButton(R.string.delete_unlink,
                         (d, which) -> a.applyOrganizeChange(MainActivity.ORGANIZE_REMOVE,
                                 java.util.Collections.singletonList(item.id), src, null, null))
                 .setNeutralButton(R.string.cancel, null)
                 .show();
-        // 破坏性那一条不该长成主按钮的强调色：照批量删库确认钮的压法，红字 + 红垃圾桶
         Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         positive.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_delete, 0, 0, 0);
-        positive.setCompoundDrawableTintList(ColorStateList.valueOf(a.getColor(R.color.danger)));
         positive.setTextColor(a.getColor(R.color.danger));
     }
 
-    /** 彻底删除前的确认：红字红垃圾桶的「彻底删除」+ 取消。 */
-    private void confirmPurge(final WallpaperStore.Item item, String message) {
+    /** 普通删除前确认：移入最近删除（可恢复），不是永久删除。 */
+    private void confirmMoveToTrash(final WallpaperStore.Item item, String message) {
         AlertDialog dialog = new AppAlertDialogBuilder(a)
                 .setTitle(R.string.delete_single_title)
                 .setMessage(message)
-                .setPositiveButton(R.string.delete_purge, (d, which) -> deleteWallpaperEverywhere(item))
+                .setPositiveButton(R.string.delete_to_trash,
+                        (d, which) -> moveWallpaperToTrash(item))
                 .setNegativeButton(R.string.cancel, null)
                 .show();
         Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         positive.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_delete, 0, 0, 0);
-        positive.setCompoundDrawableTintList(ColorStateList.valueOf(a.getColor(R.color.danger)));
         positive.setTextColor(a.getColor(R.color.danger));
+    }
+
+    /** 回收站内永久删除前确认。 */
+    private void confirmPurgeTrashItem(final WallpaperStore.Item item) {
+        AlertDialog dialog = new AppAlertDialogBuilder(a)
+                .setTitle(R.string.trash_purge_title)
+                .setMessage(a.getString(R.string.trash_purge_msg, 1))
+                .setPositiveButton(R.string.delete_purge,
+                        (d, which) -> deleteWallpaperEverywhere(item))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+        Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        positive.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_delete, 0, 0, 0);
+        positive.setTextColor(a.getColor(R.color.danger));
+    }
+
+    /** 普通删除：不删文件，移入最近删除；屏上正在用它的话按不在库处理并推进下一张。 */
+    void moveWallpaperToTrash(WallpaperStore.Item item) {
+        final List<String> owners = new ArrayList<>(item.libIds);
+        final boolean wasFavorite = item.favorite;
+        WallpaperStore.moveToTrash(a, item.id);
+        a.refreshList();
+        new Thread(() -> {
+            for (String owner : owners) {
+                if (!LibraryStore.isVirtual(owner)) {
+                    Switcher.reapplyIfRemoved(a.getApplicationContext(), owner, item.id);
+                }
+            }
+            if (wasFavorite) {
+                Switcher.reapplyIfRemoved(a.getApplicationContext(),
+                        LibraryStore.FAVORITE_ID, item.id);
+            } else {
+                Switcher.reapplyIfRemoved(a.getApplicationContext(),
+                        LibraryStore.ALL_ID, item.id);
+            }
+        }, "reapply-wallpaper").start();
     }
 
     /**
@@ -384,13 +418,20 @@ final class WallpaperActions {
      */
     void deleteWallpaperEverywhere(WallpaperStore.Item item) {
         final List<String> owners = new ArrayList<>(item.libIds);
+        owners.addAll(item.trashFrom);
         WallpaperStore.delete(a, item.id);
         a.evictImages(item.id);
         a.refreshList();
         new Thread(() -> {
             for (String owner : owners) {
-                Switcher.reapplyIfCurrent(a.getApplicationContext(), owner, item.id);
+                if (!LibraryStore.isVirtual(owner)) {
+                    Switcher.reapplyIfRemoved(a.getApplicationContext(), owner, item.id);
+                }
             }
+            Switcher.reapplyIfRemoved(a.getApplicationContext(),
+                    LibraryStore.ALL_ID, item.id);
+            Switcher.reapplyIfRemoved(a.getApplicationContext(),
+                    LibraryStore.FAVORITE_ID, item.id);
         }, "reapply-wallpaper").start();
     }
 

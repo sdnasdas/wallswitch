@@ -202,6 +202,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         click("backup", () -> host().startBackup());
         click("restore", () -> host().launchRestorePicker());
         click("prune", () -> host().startPrune());
+        click("trash_retention", this::pickTrashRetention);
         click("update_source", this::pickUpdateSource);
         toggle("auto_update", on -> UpdateChecker.setAutoCheck(requireContext(), on));
         click("update", () -> host().onUpdateRowTapped());
@@ -569,6 +570,9 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                     ? null
                     : getString(R.string.backup_last, TimerScheduler.clockText(ctx, at), name);
         });
+        summary("trash_retention", () -> WallpaperStore.trashNeverClean(ctx)
+                ? getString(R.string.trash_retention_never)
+                : getString(R.string.trash_retention_days, WallpaperStore.trashRetentionDays(ctx)));
         summary("update_source", () -> getString(UpdateChecker.SRC_GITHUB.equals(UpdateChecker.source(ctx))
                 ? R.string.update_source_github : R.string.update_source_gitee));
         checked("auto_update", () -> UpdateChecker.autoCheck(ctx));
@@ -738,6 +742,57 @@ public class SettingsFragment extends PreferenceFragmentCompat {
 
     // ==================== 夜间过滤（v3.152） ====================
     // 触发方式与回桌面最小间隔 v3.170 起挪进每一面自己的设置面板（MainActivity#showSlotSettingsSheet）
+
+    /** 最近删除保留天数：可任意输入数字，另可选「不清理」。 */
+    private void pickTrashRetention() {
+        Context ctx = requireContext();
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad / 2, pad, 0);
+        final android.widget.EditText input = new android.widget.EditText(ctx);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setText(String.valueOf(WallpaperStore.trashRetentionDays(ctx)));
+        box.addView(host().wrapInput(input, R.string.trash_retention_hint));
+        final android.widget.CheckBox never = new android.widget.CheckBox(ctx);
+        never.setText(R.string.trash_retention_never_clean);
+        never.setChecked(WallpaperStore.trashNeverClean(ctx));
+        never.setOnCheckedChangeListener((b, checked) ->
+                input.setEnabled(!checked));
+        input.setEnabled(!never.isChecked());
+        box.addView(never);
+        final AlertDialog dialog = new AppAlertDialogBuilder(ctx)
+                .setTitle(R.string.trash_retention_dialog_title)
+                .setView(box)
+                .setPositiveButton(R.string.confirm, null)
+                .setNegativeButton(R.string.cancel, null)
+                .create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (never.isChecked()) {
+                WallpaperStore.setTrashNeverClean(ctx, true);
+                refreshAll();
+                dialog.dismiss();
+                return;
+            }
+            String text = input.getText().toString().trim();
+            int days;
+            try {
+                days = Integer.parseInt(text);
+            } catch (Exception e) {
+                Toast.makeText(ctx, R.string.trash_retention_invalid, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (days < 0) {
+                Toast.makeText(ctx, R.string.trash_retention_invalid, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            WallpaperStore.setTrashRetentionDays(ctx, days);
+            WallpaperStore.setTrashNeverClean(ctx, false);
+            refreshAll();
+            dialog.dismiss();
+        });
+    }
 
     /** 夜间时段：开始/结束两个整点滚轮（跨午夜合法，如 22:00 ~ 07:00）。 */
     private void pickNightPeriod() {

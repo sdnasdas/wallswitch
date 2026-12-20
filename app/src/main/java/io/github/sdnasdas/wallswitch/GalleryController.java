@@ -110,7 +110,7 @@ final class GalleryController {
             public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder holder) {
                 super.clearView(rv, holder);
                 if (libAdapter.mode == LibAdapter.REORDER) {
-                    LibraryStore.reorder(a, libAdapter.currentIds());
+                    libAdapter.saveOrder();
                 }
             }
 
@@ -176,6 +176,14 @@ final class GalleryController {
     }
 
     void confirmDeleteLibs(final List<LibraryStore.Library> libs) {
+        if (libs == null || libs.isEmpty()) {
+            return;
+        }
+        for (LibraryStore.Library lib : libs) {
+            if (LibraryStore.isVirtual(lib.id)) {
+                return;
+            }
+        }
         AlertDialog dialog = new AppAlertDialogBuilder(a)
                 .setTitle(a.getString(R.string.lib_delete_batch_title, libs.size()))
                 .setMessage(R.string.lib_delete_batch_msg)
@@ -251,15 +259,24 @@ final class GalleryController {
             final LibraryStore.Library lib;
             final int count;
             final String thumbId;
+            final boolean favorite;
+            final boolean trash;
             final MainActivity.DisplayRow snapshot;
 
             Row(LibraryStore.Library lib, int count, String thumbId) {
                 this.lib = lib;
                 this.count = count;
                 this.thumbId = thumbId;
-                snapshot = a.displayRow(lib.id, lib.name, count, thumbId, a.imageRevision(thumbId), a.imageClearEpoch,
+                this.favorite = LibraryStore.isFavorite(lib.id);
+                this.trash = LibraryStore.isTrash(lib.id);
+                snapshot = a.displayRow(lib.id, lib.name, count, thumbId, a.imageRevision(thumbId),
+                        a.imageClearEpoch,
                         LibraryStore.ownsScope(a, lib.id, true),
-                        LibraryStore.ownsScope(a, lib.id, false));
+                        LibraryStore.ownsScope(a, lib.id, false), favorite, trash);
+            }
+
+            boolean virtual() {
+                return favorite || trash;
             }
         }
 
@@ -272,9 +289,24 @@ final class GalleryController {
             List<MainActivity.DisplayRow> before = rowSnapshots();
             List<Row> next = new ArrayList<>();
             Map<String, Integer> counts = WallpaperStore.libMemberCounts(a);
-            for (LibraryStore.Library lib : libs) {
-                Integer n = counts.get(lib.id);
-                next.add(new Row(lib, n == null ? 0 : n, a.libCoverId(lib)));
+            // 收藏默认排最前（位置可在整理模式调整）；最近删除固定最后，为空时隐藏
+            int favPos = Math.min(LibraryStore.favoritePosition(a), libs.size());
+            for (int i = 0; i <= libs.size(); i++) {
+                if (i == favPos) {
+                    LibraryStore.Library fav = LibraryStore.favoriteLibrary(a);
+                    Integer fn = counts.get(LibraryStore.FAVORITE_ID);
+                    next.add(new Row(fav, fn == null ? 0 : fn, a.libCoverId(fav)));
+                }
+                if (i < libs.size()) {
+                    LibraryStore.Library lib = libs.get(i);
+                    Integer n = counts.get(lib.id);
+                    next.add(new Row(lib, n == null ? 0 : n, a.libCoverId(lib)));
+                }
+            }
+            Integer trashCount = counts.get(LibraryStore.TRASH_ID);
+            if (trashCount != null && trashCount > 0) {
+                LibraryStore.Library trash = LibraryStore.trashLibrary(a);
+                next.add(new Row(trash, trashCount, null));
             }
             rows.clear();
             rows.addAll(next);
@@ -283,6 +315,26 @@ final class GalleryController {
             if (!before.equals(after)) a.diffRows(before, after).dispatchUpdatesTo(this);
             if (mode == SELECT) {
                 updateGalleryToolbar();
+            }
+        }
+
+        /** 排序态落位后写回：真实库顺序进 libraries.json，收藏位置存 settings，最近删除固定不动。 */
+        void saveOrder() {
+            List<String> realIds = new ArrayList<>();
+            int favPos = -1;
+            for (Row row : rows) {
+                if (row.trash) {
+                    continue;
+                }
+                if (row.favorite) {
+                    favPos = realIds.size();
+                } else {
+                    realIds.add(row.lib.id);
+                }
+            }
+            LibraryStore.reorder(a, realIds);
+            if (favPos >= 0) {
+                LibraryStore.setFavoritePosition(a, favPos);
             }
         }
 
@@ -334,6 +386,10 @@ final class GalleryController {
             if (from < 0 || to < 0 || from >= rows.size() || to >= rows.size()) {
                 return false;
             }
+            // 最近删除固定最后、不可移动，别的卡也不能拖到它后面（它永远只是最后一位）
+            if (rows.get(from).trash || rows.get(to).trash) {
+                return false;
+            }
             rows.add(to, rows.remove(from));
             notifyItemMoved(from, to);
             return true;
@@ -350,6 +406,9 @@ final class GalleryController {
         }
 
         private void toggle(String libId) {
+            if (LibraryStore.isVirtual(libId)) {
+                return;
+            }
             if (!selectedIds.remove(libId)) {
                 selectedIds.add(libId);
             }
@@ -403,7 +462,7 @@ final class GalleryController {
                 a.images.unbind(cover);
                 cover.setTag(null);
                 cover.setScaleType(ImageView.ScaleType.CENTER);
-                cover.setImageResource(R.drawable.ic_tab_wallpaper);
+                cover.setImageResource(row.trash ? R.drawable.ic_trash_library : R.drawable.ic_tab_wallpaper);
                 cover.setImageTintList(ColorStateList.valueOf(MaterialColors.getColor(cover,
                         com.google.android.material.R.attr.colorOnSurfaceVariant)));
             }
@@ -416,14 +475,17 @@ final class GalleryController {
                     LibraryStore.ownsScope(a, lib.id, true) ? View.VISIBLE : View.GONE);
             item.findViewById(R.id.badge_lib_lock).setVisibility(
                     LibraryStore.ownsScope(a, lib.id, false) ? View.VISIBLE : View.GONE);
-            UiMotion.setVisibleAnimated(item.findViewById(R.id.iv_lib_drag), mode == REORDER,
+            UiMotion.setVisibleAnimated(item.findViewById(R.id.iv_lib_drag),
+                    mode == REORDER && !row.trash,
                     SystemClock.elapsedRealtime() - modeChangedAt < 450L);
-            card.setChecked(mode == SELECT && selectedIds.contains(lib.id));
+            card.setChecked(mode == SELECT && !row.virtual() && selectedIds.contains(lib.id));
             // 蓝勾自带颜色：XML 里写 checkedIconTint=@null 会被 MaterialCardView 退回成主题色，只能在这里清掉
             card.setCheckedIconTint(null);
             card.setOnClickListener(v -> {
                 if (mode == SELECT) {
-                    toggle(lib.id);
+                    if (!row.virtual()) {
+                        toggle(lib.id);
+                    }
                 } else if (mode == NORMAL) {
                     a.openLibrary(lib.id);
                 }
@@ -435,12 +497,14 @@ final class GalleryController {
                 if (mode == NORMAL) {
                     setGalleryMode(SELECT);
                 }
-                toggle(lib.id);
+                if (!row.virtual()) {
+                    toggle(lib.id);
+                }
                 return true;
             });
-            // 排序态：按下就拎起来（不用再等长按），松手落位写回 libraries.json
+            // 排序态：按下就拎起来（不用再等长按），松手落位写回；最近删除固定最后不参与拖动
             card.setOnTouchListener((v, event) -> {
-                if (mode == REORDER && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                if (mode == REORDER && !row.trash && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     libDragHelper.startDrag(holder);
                     return true;
                 }

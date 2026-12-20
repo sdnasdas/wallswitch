@@ -201,6 +201,13 @@
                 <Preference
                     app:iconSpaceReserved="false"
                     app:icon="@drawable/ic_delete"
+                    app:key="trash_retention"
+                    app:persistent="false"
+                    app:title="@string/pref_trash_retention_title" />
+
+                <Preference
+                    app:iconSpaceReserved="false"
+                    app:icon="@drawable/ic_delete"
                     app:key="prune"
                     app:persistent="false"
                     app:title="@string/prune_title" />

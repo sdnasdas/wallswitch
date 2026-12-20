@@ -637,6 +637,10 @@ public final class VideoTrimActivity extends AppCompatActivity {
         }
         try {
             Files.move(live.toPath(), source.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            // 视频拼出来的 live.jpg 是 App 生成的新原图，不是相册里那张文件本身：按复制留存
+            if (inboxId != null) {
+                WallpaperStore.putPendingOrigUri(this, inboxId, null);
+            }
             Intent intent = new Intent(this, EditActivity.class);
             intent.putExtra(EditActivity.EXTRA_INBOX_ID, inboxId);
             startActivity(intent);

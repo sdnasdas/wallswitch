@@ -16,7 +16,7 @@
     <string name="lib_delete_mode_count">删除库 · 已选 %1$d 个</string>
     <string name="lib_delete_none">先勾选要删除的库</string>
     <string name="lib_delete_batch_title">删除 %1$d 个壁纸库？</string>
-    <string name="lib_delete_batch_msg">库和库里的壁纸会一并删除，无法恢复</string>
+    <string name="lib_delete_batch_msg">库会删除，只属于这个库的壁纸会移入「最近删除」，可在那里恢复或彻底删除</string>
     <string name="lib_delete_check_desc">勾选要删除的库</string>
     <!-- 壁纸页顶栏「整理」：多选之后把这几张在壁纸库之间移动 / 复制（多归属共享同一份图，
          复制不占磁盘）/ 从本库移除（只有这一条可能真删东西，所以只有它二次确认） -->
@@ -37,11 +37,11 @@
     <string name="organize_copied_skipped">已复制 %1$d 张到「%2$s」（另 %3$d 张本来就在）</string>
     <string name="organize_copied_all_already">这 %1$d 张本来就都在「%2$s」里，没动</string>
     <string name="organize_moved">已移动 %1$d 张到「%2$s」</string>
-    <string name="organize_removed">已移出 %1$d 张，其中 %2$d 张已从手机彻底删掉</string>
+    <string name="organize_removed">已移出 %1$d 张，其中 %2$d 张已移入「最近删除」</string>
     <string name="organize_removed_shared">已移出 %1$d 张：这些图还挂在别的库里，一张都没删</string>
     <string name="organize_remove_title">从「%2$s」移出 %1$d 张？</string>
-    <string name="organize_remove_msg_all">这 %1$d 张只挂在这一个库里，移出会把成品图、缩略图和原图一起从手机上删掉，找不回来</string>
-    <string name="organize_remove_msg_mixed">其中 %1$d 张只挂在这个库里，移出会把成品图、缩略图和原图一起从手机上删掉；另外 %2$d 张还挂在别的库，移出只是这一页不再显示</string>
+    <string name="organize_remove_msg_all">这 %1$d 张只挂在这一个库里，移出会进入「最近删除」（可在那里恢复或彻底删除）</string>
+    <string name="organize_remove_msg_mixed">其中 %1$d 张只挂在这个库里，移出会进入「最近删除」；另外 %2$d 张还挂在别的库，移出只是这一页不再显示</string>
     <string name="organize_failed">整理没成（元数据没写进去），什么都没动，再试一次</string>
     <string name="lib_name_hint">库名称（留空自动命名）</string>
     <string name="lib_interval">切换间隔</string>
@@ -89,7 +89,7 @@
     <string name="set_as_home">设为首页</string>
     <string name="set_as_home_done">已设为首页壁纸</string>
     <string name="set_as_home_unavailable">桌面范围还没设置这个库：先在库页上方点「设为桌面」</string>
-    <string name="delete_confirm_msg">这张壁纸同时挂在 %1$s 里，连同本库共 %2$d 个库用的是同一份图片文件。\n\n彻底删除：这几个库都不会再有它，成品图、缩略图、原图一起从手机上删掉，找不回来。\n\n解除本库关联：只是本库不再显示它，别的库照常轮播，一张图都不删。</string>
+    <string name="delete_confirm_msg">这张壁纸同时挂在 %1$s 里，连同本库共 %2$d 个库用的是同一份图片文件。\n\n移入最近删除：这几个库都不会再有它，文件移到「最近删除」，可在那里恢复或彻底删除。\n\n解除本库关联：只是本库不再显示它，别的库照常轮播，一张图都不删。</string>
     <string name="delete_purge">彻底删除</string>
     <string name="delete_unlink">解除本库关联</string>
     <!-- 重编一张挂在几个库里的壁纸：成品图是那几处共用的一份，所以确认那一下先问一句 -->
@@ -478,7 +478,7 @@
     <!-- v3.184：全局播放（虚拟库「全部壁纸」，只出现在选库列表里） -->
     <string name="lib_all_name">全部壁纸</string>
     <string name="lib_all_sub">所有库合在一起 · %1$d 张</string>
-    <string name="delete_confirm_all_msg">这张壁纸挂在 %1$s 这 %2$d 个库里，用的是同一份图片文件。\n\n彻底删除：这几个库都不会再有它，成品图、缩略图、原图一起从手机上删掉，找不回来。\n\n只想从某一个库拿掉的话，请进那个库里操作。</string>
+    <string name="delete_confirm_all_msg">这张壁纸挂在 %1$s 这 %2$d 个库里，用的是同一份图片文件。\n\n移入最近删除：这几个库都不会再有它，文件移到「最近删除」，可在那里恢复或彻底删除。\n\n只想从某一个库拿掉的话，请进那个库里操作。</string>
     <string name="lib_mode_title">切换模式</string>
     <string name="switch_now">立即切换一张</string>
     <string name="empty_libs">还没有壁纸库</string>
@@ -709,9 +709,9 @@
     <string name="album_save_both_done">已保存 %1$d 张成品图、%2$d 张原图到相册</string>
     <string name="album_save_no_original">已保存 %1$d 张原图；%2$d 张没有留存原图，已跳过</string>
     <string name="album_save_none_original">选中的壁纸都没有留存原图，可以改存成品图</string>
-    <string name="delete_single_title">删除这张壁纸？</string>
-    <string name="delete_single_msg">它只在「%1$s」这一个库里，删除会把成品图、缩略图和原图从手机上一起删掉，找不回来。</string>
-    <string name="delete_all_single_msg">删除会把成品图、缩略图和原图从手机上一起删掉，找不回来。</string>
+    <string name="delete_single_title">移入最近删除？</string>
+    <string name="delete_single_msg">它只在「%1$s」这一个库里，删除后会进入「最近删除」，可在那里恢复或彻底删除。</string>
+    <string name="delete_all_single_msg">删除后会进入「最近删除」，可在那里恢复或彻底删除。</string>
     <string name="organize_remove_msg_shared">这 %1$d 张还挂在别的库里，移出后只是「%2$s」不再显示，图片不会删除。</string>
     <string name="organize_remove_confirm">移出</string>
     <string name="album_save_done">已保存 %1$d 张到相册（Pictures/WallSwitch）</string>
@@ -841,4 +841,41 @@
     <string name="sel_night_off">解除禁用</string>
     <string name="night_mark_done">已对 %1$d 张开启夜间禁用</string>
     <string name="night_unmark_done">已对 %1$d 张解除夜间禁用</string>
+
+    <!-- 原图导入方式：复制 / 仅链接相册 -->
+    <string name="orig_mode_title">原图导入方式</string>
+    <string name="orig_mode_copy">复制到应用（默认）</string>
+    <string name="orig_mode_link">仅链接相册（不复制）</string>
+    <string name="orig_mode_to_copy">改为复制到应用</string>
+    <string name="orig_mode_to_link_repick">改为仅链接相册（重新选相册原图）</string>
+    <string name="orig_mode_link_pick">关联原图（仅链接相册）</string>
+    <string name="orig_mode_copy_pick">关联原图（复制到应用）</string>
+    <string name="orig_mode_switching">正在切换原图方式…</string>
+    <string name="orig_mode_switched">已切换原图方式</string>
+    <!-- 虚拟库：收藏 / 最近删除 -->
+    <string name="lib_favorite_name">收藏</string>
+    <string name="lib_trash_name">最近删除</string>
+    <string name="trash_restore">恢复</string>
+    <string name="trash_restored">已恢复 %1$d 张</string>
+    <string name="trash_restore_all">全部恢复</string>
+    <string name="trash_empty">清空最近删除</string>
+    <string name="trash_empty_title">清空最近删除？</string>
+    <string name="trash_empty_msg">将彻底删除最近删除里的 %1$d 张壁纸（成品图、缩略图、原图一起删掉），无法恢复。</string>
+    <string name="trash_empty_confirm">清空</string>
+    <string name="trash_purge_title">永久删除？</string>
+    <string name="trash_purge_msg">将彻底删除选中的 %1$d 张壁纸（成品图、缩略图、原图一起删掉），无法恢复。</string>
+    <string name="trash_purged">已彻底删除 %1$d 张</string>
+    <string name="trash_purge_one">永久删除</string>
+    <string name="delete_to_trash">移入最近删除</string>
+    <string name="detail_locate">定位到库</string>
+    <string name="detail_original_mode">原图保存方式</string>
+    <string name="locate_pick_lib_title">定位到哪个库</string>
+    <!-- 最近删除保留天数 -->
+    <string name="pref_trash_retention_title">最近删除保留天数</string>
+    <string name="trash_retention_days">%1$d 天</string>
+    <string name="trash_retention_never">不清理</string>
+    <string name="trash_retention_dialog_title">最近删除保留天数</string>
+    <string name="trash_retention_hint">保留天数（任意数字）</string>
+    <string name="trash_retention_never_clean">不清理</string>
+    <string name="trash_retention_invalid">请输入有效的天数</string>
 </resources>

@@ -305,6 +305,10 @@ public final class WallpaperExporter {
         Map<String, Uri> index = tree == null ? null : listDocs(context.getContentResolver(), tree);
         List<WallpaperStore.Item> items = WallpaperStore.load(context);
         for (WallpaperStore.Item item : items) {
+            // 最近删除里的条目不参与「导出全部」
+            if (item.isTrashed()) {
+                continue;
+            }
             File file = WallpaperStore.getFullFile(context, item.id);
             if (exportFile(context, file, item.id, index)) {
                 ok++;

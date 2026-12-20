@@ -7,17 +7,24 @@
     android:layout_height="match_parent"
     android:background="@color/viewer_bg">
 
-    <io.github.sdnasdas.wallswitch.CropView
-        android:id="@+id/crop_view"
+    <!-- 取景底图（含桌面图标预览叠层）录进 RenderNode，供上方按钮的液态玻璃实时取样 -->
+    <io.github.sdnasdas.wallswitch.GlassSource
+        android:id="@+id/edit_glass_source"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent">
 
-    <!-- 轻点画面或预览按钮开关；不拦截取景手势。 -->
-    <io.github.sdnasdas.wallswitch.LauncherPreviewOverlay
-        android:id="@+id/launcher_overlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
+        <io.github.sdnasdas.wallswitch.CropView
+            android:id="@+id/crop_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <!-- 轻点画面或预览按钮开关；不拦截取景手势。 -->
+        <io.github.sdnasdas.wallswitch.LauncherPreviewOverlay
+            android:id="@+id/launcher_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+    </io.github.sdnasdas.wallswitch.GlassSource>
 
     <FrameLayout
         android:id="@+id/edit_controls"
@@ -41,68 +48,54 @@
                 android:paddingTop="8dp"
                 android:paddingEnd="12dp">
 
-                <ImageButton
+                <io.github.sdnasdas.wallswitch.LiquidGlassImageButton
                     android:id="@+id/btn_cancel"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
-                    android:background="@drawable/edit_tool_bg"
                     android:contentDescription="@string/cancel"
                     android:padding="11dp"
                     android:scaleType="centerInside"
-                    android:src="@drawable/ic_close"
-                    app:tint="@android:color/white" />
+                    android:src="@drawable/ic_close" />
 
                 <View
                     android:layout_width="0dp"
                     android:layout_height="1dp"
                     android:layout_weight="1" />
 
-                <com.google.android.material.button.MaterialButton
+                <io.github.sdnasdas.wallswitch.LiquidGlassButton
                     android:id="@+id/btn_reset_crop"
-                    style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="44dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
                     android:minWidth="0dp"
                     android:minHeight="44dp"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp"
                     android:text="@string/edit_reset_crop"
                     android:textColor="@android:color/white"
-                    android:textSize="14sp"
-                    app:backgroundTint="@color/edit_float_bg"
-                    app:rippleColor="#33FFFFFF" />
+                    android:textSize="14sp" />
 
-                <com.google.android.material.button.MaterialButton
+                <io.github.sdnasdas.wallswitch.LiquidGlassButton
                     android:id="@+id/btn_home_preview"
-                    style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="44dp"
                     android:layout_marginStart="8dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
                     android:minWidth="0dp"
                     android:minHeight="44dp"
                     android:paddingStart="12dp"
                     android:paddingEnd="12dp"
                     android:text="@string/home_preview_entry"
                     android:textColor="@android:color/white"
-                    android:textSize="14sp"
-                    app:backgroundTint="@color/edit_float_bg"
-                    app:rippleColor="#33FFFFFF" />
+                    android:textSize="14sp" />
 
-                <ImageButton
+                <io.github.sdnasdas.wallswitch.LiquidGlassImageButton
                     android:id="@+id/btn_launcher_preview"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:layout_marginStart="8dp"
-                    android:background="@drawable/edit_tool_bg"
                     android:contentDescription="@string/edit_preview_toggle"
                     android:padding="11dp"
                     android:scaleType="centerInside"
-                    android:src="@drawable/ic_apps"
-                    app:tint="@android:color/white" />
+                    android:src="@drawable/ic_apps" />
             </LinearLayout>
 
             <TextView
@@ -146,17 +139,15 @@
                     android:textColor="@android:color/white"
                     android:textSize="12sp" />
 
-                <TextView
+                <io.github.sdnasdas.wallswitch.LiquidGlassButton
                     android:id="@+id/btn_link_original"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:background="?attr/selectableItemBackground"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:minHeight="48dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
+                    android:minWidth="0dp"
+                    android:minHeight="40dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
                     android:text="@string/edit_link_original"
                     android:textColor="@android:color/white"
                     android:textSize="12sp"
@@ -202,14 +193,11 @@
             android:paddingEnd="16dp"
             android:paddingBottom="12dp">
 
-            <com.google.android.material.button.MaterialButton
+            <io.github.sdnasdas.wallswitch.LiquidGlassButton
                 android:id="@+id/btn_cancel_import"
-                style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="44dp"
                 android:layout_gravity="start"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
                 android:minWidth="0dp"
                 android:minHeight="44dp"
                 android:paddingStart="16dp"
@@ -218,9 +206,7 @@
                 android:textAllCaps="false"
                 android:textColor="@android:color/white"
                 android:textSize="14sp"
-                android:visibility="gone"
-                app:backgroundTint="@color/edit_float_bg"
-                app:rippleColor="#33FFFFFF" />
+                android:visibility="gone" />
 
             <!-- 壁纸亮度：拖动只改取景预览（CropView 与实景预览同步压暗），确认保存时写 library.json -->
             <LinearLayout
@@ -272,13 +258,10 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <com.google.android.material.button.MaterialButton
+                <io.github.sdnasdas.wallswitch.LiquidGlassButton
                     android:id="@+id/btn_full_format"
-                    style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="44dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
                     android:maxLines="1"
                     android:minWidth="0dp"
                     android:minHeight="44dp"
@@ -286,25 +269,25 @@
                     android:paddingEnd="16dp"
                     android:textAllCaps="false"
                     android:textColor="@android:color/white"
-                    android:textSize="13sp"
-                    app:backgroundTint="@color/edit_float_bg"
-                    app:rippleColor="#33FFFFFF" />
+                    android:textSize="13sp" />
 
                 <View
                     android:layout_width="0dp"
                     android:layout_height="1dp"
                     android:layout_weight="1" />
 
-                <com.google.android.material.button.MaterialButton
+                <io.github.sdnasdas.wallswitch.LiquidGlassButton
                     android:id="@+id/btn_confirm"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginStart="12dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
                     android:minWidth="112dp"
                     android:minHeight="48dp"
-                    android:text="@string/edit_save_crop" />
+                    android:paddingStart="24dp"
+                    android:paddingEnd="24dp"
+                    android:text="@string/edit_save_crop"
+                    android:textColor="@android:color/white"
+                    android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>

@@ -1,14 +1,20 @@
 package io.github.sdnasdas.wallswitch;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapRegionDecoder;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
+
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -30,6 +36,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -48,8 +55,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * （原图字节一样，所以记在原图坐标下的矩形对两边都成立）。因此：
  * <ul>
  *   <li>「复制到别的库」只是多挂一个归属，不拷文件、不占磁盘；「移动」= 从这个库摘、挂到那个库。</li>
- *   <li>只有归属被摘空（一张不再挂在任何库）才删三份文件；删一个库同理 —— 只摘掉那个库的归属，
- *       还挂在别的库的图与元数据都留着。</li>
+ *   <li>只挂在一个库里的图被删除/移出最后一个归属/随库删除时，不直接删文件，而是移入「最近删除」
+ *       （特殊归属 __trash__，记录 trash_from/deleted_at）；彻底删除只发生在回收站的永久删除/清空/到期清理。
+ *       删一个库时，还挂在别的库的图与元数据都留着。</li>
  *   <li>权威是条目里的 {@code libIds} 这份集合。{@code lib_id} 退化成「主归属 = 集合第一个」，
  *       只为降级回滚留着（老版本只认这一个键，读回来这张就落在它挂的第一个库里，不会出现
  *       文件在、界面进不去的孤儿）。所以 {@code lib_ids} 只在归属多于一个时才写，
@@ -69,6 +77,15 @@ public class WallpaperStore {
     private static final String LIB_FILE = "library.json";
     // 待编辑项在导入时已经明确的库（从某个库里导入的那批）。没有记录 = 编辑页再让用户选。
     private static final String TARGET_PREFS = "pending_targets";
+    // 待编辑项在导入时选的是「仅链接相册」：inbox id -> content URI（确认导入时写进 library.json 的 orig_uri）
+    private static final String PENDING_ORIG_PREFS = "pending_orig_uris";
+    // 上次相册导入选的原图方式（默认复制；记住上次选择）
+    private static final String ORIG_LINK_PREF_KEY = "orig_import_link_only";
+    // 最近删除保留天数 / 不清理（默认 30 天，可任意输入数字）
+    private static final String TRASH_KEEP_DAYS_KEY = "trash_keep_days";
+    private static final String TRASH_NEVER_CLEAN_KEY = "trash_never_clean";
+    private static final int DEFAULT_TRASH_KEEP_DAYS = 30;
+    private static final long DAY_MILLIS = 24 * 60 * 60 * 1000L;
     // 通用设置偏好（与其它模块共用 settings 文件）：缩略图一次性升级标记
     private static final String PREFS_NAME = "settings";
     // 缩略图升级标记：老版本存的是「长边 256 的等比缩略图」，两列方格上会被放大 2 倍多发虚
@@ -172,6 +189,12 @@ public class WallpaperStore {
         public long importedAt;
         public String credit;
         public String link;
+        /** 仅链接相册：原图在相册里的 content URI，持久化读权限；没有本地 originals/<id>。 */
+        public String origUri;
+        /** 进最近删除前的原归属库集合（恢复时挂回仍存在的库；原库已删的跳过）。 */
+        public final List<String> trashFrom = new ArrayList<>();
+        /** 进入最近删除的时刻（墙钟毫秒）；0 = 不在回收站。 */
+        public long deletedAt;
         /**
          * 各库内的手动顺序（库 id → 序号，0 起）：用户在图库「整理」里拖出来的排列（v3.2xx）。
          * 一张图可以挂在几个库里，而各库可以各自排，所以按库分别记；没记过的库按 library.json
@@ -187,6 +210,16 @@ public class WallpaperStore {
         /** 这张挂不挂在某个库里（多归属下的唯一正确问法）。 */
         public boolean inLib(String libId) {
             return libId != null && libIds.contains(libId);
+        }
+
+        /** 是否在「最近删除」里（特殊归属 __trash__）。 */
+        public boolean isTrashed() {
+            return inLib(LibraryStore.TRASH_ID);
+        }
+
+        /** 原图是否只链接相册（没有本地 originals/<id>）。 */
+        public boolean hasOriginalUri() {
+            return origUri != null && !origUri.isEmpty();
         }
 
         /** 挂上某个库（已经在就不动）。 */
@@ -326,6 +359,17 @@ public class WallpaperStore {
                 item.importedAt = obj.optLong("imported_at", 0L);
                 item.credit = optNonEmpty(obj, "credit");
                 item.link = optNonEmpty(obj, "link");
+                item.origUri = optNonEmpty(obj, "orig_uri");
+                JSONArray trashFromArr = obj.optJSONArray("trash_from");
+                if (trashFromArr != null) {
+                    for (int t = 0; t < trashFromArr.length(); t++) {
+                        String lid = trashFromArr.optString(t, "");
+                        if (!lid.isEmpty() && !item.trashFrom.contains(lid)) {
+                            item.trashFrom.add(lid);
+                        }
+                    }
+                }
+                item.deletedAt = obj.optLong("deleted_at", 0L);
                 // 各库内的手动顺序：老文件/老备份包读不到就是空（按原始数组顺序显示）
                 JSONObject orderObj = obj.optJSONObject("lib_order");
                 if (orderObj != null) {
@@ -453,12 +497,13 @@ public class WallpaperStore {
             target.getParentFile().mkdirs();
         } catch (Exception ignored) {
         }
+        boolean copied;
         try (InputStream in = context.getContentResolver().openInputStream(uri)) {
             if (in == null) {
                 return false;
             }
             Files.copy(in, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            return target.isFile() && target.length() > 0L;
+            copied = target.isFile() && target.length() > 0L;
         } catch (Exception | OutOfMemoryError e) {
             try {
                 Files.deleteIfExists(target.toPath());
@@ -467,6 +512,90 @@ public class WallpaperStore {
             return false;
         } finally {
             invalidateImageMarks(id);
+        }
+        if (copied) {
+            // 链接 → 复制 / 关联为复制：清掉 orig_uri，一张原图只保留一种存储方式
+            setOrigUri(context, id, null);
+        }
+        return copied;
+    }
+
+    /** 仅链接相册：校验 URI 可读、持久化读权限，删除本地原图并记 orig_uri。 */
+    public static boolean linkOriginalOnly(Context context, String id, Uri uri) {
+        if (context == null || id == null || id.isEmpty() || uri == null) {
+            return false;
+        }
+        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                return false;
+            }
+            if (in.read() < 0) {
+                return false;
+            }
+        } catch (Exception | OutOfMemoryError e) {
+            return false;
+        }
+        try {
+            context.getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) {
+        }
+        // 先记 orig_uri 再删本地原图：写表失败时原图还在，不会两头落空
+        if (!setOrigUri(context, id, uri.toString())) {
+            return false;
+        }
+        try {
+            Files.deleteIfExists(getOriginalFile(context, id).toPath());
+        } catch (Exception ignored) {
+        }
+        invalidateImageMarks(id);
+        return true;
+    }
+
+    /** 关联原图（编辑页「关联原图」/ 详情切换入口共用）：linkOnly = 仅链接，false = 复制进 originals/。 */
+    public static boolean setOriginalFromUri(Context context, String id, Uri uri, boolean linkOnly) {
+        return linkOnly ? linkOriginalOnly(context, id, uri) : linkOriginal(context, id, uri);
+    }
+
+    /** 链接 → 复制：从 orig_uri 读字节拷进 originals/<id>，成功后清 orig_uri。 */
+    public static boolean copyLinkedOriginalToStore(Context context, String id) {
+        Item item = id == null ? null : get(context, id);
+        if (item == null || !item.hasOriginalUri()) {
+            return false;
+        }
+        try {
+            return linkOriginal(context, id, Uri.parse(item.origUri));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 只改某张壁纸条目的 orig_uri（null = 清除），找不到条目或写盘失败返回 false。 */
+    private static boolean setOrigUri(Context context, String id, String uri) {
+        try {
+            List<Item> items = load(context);
+            boolean found = false;
+            boolean changed = false;
+            for (Item item : items) {
+                if (item.id.equals(id)) {
+                    found = true;
+                    String normalized = uri == null || uri.isEmpty() ? null : uri;
+                    if ((normalized == null && item.origUri != null)
+                            || (normalized != null && !normalized.equals(item.origUri))) {
+                        item.origUri = normalized;
+                        changed = true;
+                    }
+                }
+            }
+            if (!found) {
+                return false;
+            }
+            if (changed) {
+                saveLibrary(context, items);
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -492,6 +621,75 @@ public class WallpaperStore {
             edit.putString(inboxId, libId);
         }
         edit.apply();
+    }
+
+    /** 上次相册导入选的是否为「仅链接相册」（默认 false = 复制到应用）。 */
+    public static boolean originalImportLinkOnly(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(ORIG_LINK_PREF_KEY, false);
+    }
+
+    /** 记住相册导入的原图方式，下次进入选择弹窗默认勾选上次那一档。 */
+    public static void setOriginalImportLinkOnly(Context context, boolean linkOnly) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putBoolean(ORIG_LINK_PREF_KEY, linkOnly).apply();
+    }
+
+    /** 待编辑项（inbox id）已选「仅链接相册」时暂存的相册 URI；没有记录返回 null。 */
+    public static String pendingOrigUri(Context context, String inboxId) {
+        if (inboxId == null || inboxId.isEmpty()) {
+            return null;
+        }
+        return context.getSharedPreferences(PENDING_ORIG_PREFS, Context.MODE_PRIVATE)
+                .getString(inboxId, null);
+    }
+
+    /** 记录/清除某待编辑项暂存的相册 URI；传 null 清除。 */
+    public static void putPendingOrigUri(Context context, String inboxId, String uri) {
+        if (inboxId == null || inboxId.isEmpty()) {
+            return;
+        }
+        SharedPreferences.Editor edit = context
+                .getSharedPreferences(PENDING_ORIG_PREFS, Context.MODE_PRIVATE).edit();
+        if (uri == null || uri.isEmpty()) {
+            edit.remove(inboxId);
+        } else {
+            edit.putString(inboxId, uri);
+        }
+        edit.apply();
+    }
+
+    /** 最近删除保留天数（任意输入的数字，默认 30）。 */
+    public static int trashRetentionDays(Context context) {
+        return Math.max(0, context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(TRASH_KEEP_DAYS_KEY, DEFAULT_TRASH_KEEP_DAYS));
+    }
+
+    public static void setTrashRetentionDays(Context context, int days) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putInt(TRASH_KEEP_DAYS_KEY, Math.max(0, days)).apply();
+    }
+
+    /** 最近删除是否选「不清理」。 */
+    public static boolean trashNeverClean(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(TRASH_NEVER_CLEAN_KEY, false);
+    }
+
+    public static void setTrashNeverClean(Context context, boolean never) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putBoolean(TRASH_NEVER_CLEAN_KEY, never).apply();
+    }
+
+    /** 每天跑一次最近删除到期清理（WorkManager 周期任务，重启/覆盖安装自动恢复）。 */
+    public static void scheduleTrashCleanup(Context context) {
+        try {
+            PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(
+                    TrashCleanupWorker.class, 24, TimeUnit.HOURS).build();
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                    "trash_cleanup", ExistingPeriodicWorkPolicy.KEEP, request);
+        } catch (Exception ignored) {
+        }
     }
 
     /**
@@ -651,8 +849,17 @@ public class WallpaperStore {
         return live;
     }
 
-    /** 确认导入：保存成品图与缩略图、按所属壁纸库追加元数据，并把收件箱那份原图搬进 originals/。 */
+    /** 确认导入（默认复制原图到应用）：保存成品图与缩略图、按所属壁纸库追加元数据，并把收件箱那份原图搬进 originals/。 */
     public static Item confirmImport(Context context, String inboxId, Bitmap edited, String libId) throws Exception {
+        return confirmImport(context, inboxId, edited, libId, false);
+    }
+
+    /**
+     * 确认导入。linkOriginal = true 且该收件箱条目有相册原始 URI 时走「仅链接相册」：
+     * 不写 originals/&lt;id&gt;，把 URI 记进 orig_uri；否则复制收件箱那份进 originals/。
+     */
+    public static Item confirmImport(Context context, String inboxId, Bitmap edited, String libId,
+                                     boolean linkOriginal) throws Exception {
         Bitmap bitmap = edited;
         if (bitmap == null) {
             File sourceFile = getInboxFile(context, inboxId);
@@ -666,11 +873,16 @@ public class WallpaperStore {
         // 保存缩略图（中心正方形，边长按屏幕上的方格宽度取），亮度随缩略图一并算出
         int bright = writeThumb(context, id, bitmap);
         // 追加元数据（归属指定壁纸库）
+        String pendingOrig = pendingOrigUri(context, inboxId);
+        boolean linked = linkOriginal && pendingOrig != null && !pendingOrig.isEmpty();
         List<Item> items = load(context);
         Item item = new Item();
         item.id = id;
         item.joinLib(libId);
         item.importedAt = System.currentTimeMillis();
+        if (linked) {
+            item.origUri = pendingOrig;
+        }
         if (bright >= 0) {
             item.bright = bright;
         }
@@ -683,18 +895,27 @@ public class WallpaperStore {
         // 也不会让收件箱留下已经入库的孤儿文件。搬不走（极少数 ROM 的权限限制）就退回原来的
         // 删除语义 —— 元数据与成品图此时都已落盘，这一步失败不该让调用方误报「保存失败」。
         File inboxFile = getInboxFile(context, inboxId);
-        File originalFile = getOriginalFile(context, id);
-        try {
-            originalFile.getParentFile().mkdirs();
-            Files.move(inboxFile.toPath(), originalFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        } catch (Exception | OutOfMemoryError e) {
+        if (linked) {
+            // 仅链接相册：不写 originals/<id>，收件箱里用于编辑的那份用完即删
             try {
                 Files.deleteIfExists(inboxFile.toPath());
             } catch (Exception ignored) {
             }
+        } else {
+            File originalFile = getOriginalFile(context, id);
+            try {
+                originalFile.getParentFile().mkdirs();
+                Files.move(inboxFile.toPath(), originalFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } catch (Exception | OutOfMemoryError e) {
+                try {
+                    Files.deleteIfExists(inboxFile.toPath());
+                } catch (Exception ignored) {
+                }
+            }
         }
-        // 已经入库：目标库记录到此为止；重试/取消都不该再带着它
+        // 已经入库：目标库与链接 URI 记录到此为止；重试/取消都不该再带着它
         putPendingTarget(context, inboxId, null);
+        putPendingOrigUri(context, inboxId, null);
         return item;
     }
 
@@ -724,6 +945,7 @@ public class WallpaperStore {
         writeFull(context, newId, result);
         int bright = writeThumb(context, newId, result);
         File srcOriginal = getOriginalFile(context, srcId);
+        boolean freshLinked = false;
         if (srcOriginal.isFile() && srcOriginal.length() > 0L) {
             File freshOriginal = getOriginalFile(context, newId);
             try {
@@ -737,6 +959,9 @@ public class WallpaperStore {
                 } catch (Exception ignored) {
                 }
             }
+        } else if (src.hasOriginalUri()) {
+            // 仅链接相册：分叉出的新条目也链接同一张相册原图（不复制字节进 App）
+            freshLinked = true;
         }
         // 新条目挂上当前库 + 原来那条从当前库摘掉：必须同一次改写落定，
         // 分两次写的话中途被杀就留下「两张都在本库」或「两张都不在本库」
@@ -748,6 +973,9 @@ public class WallpaperStore {
         fresh.favorite = src.favorite;
         fresh.importedAt = src.importedAt;
         fresh.brightness = src.brightness;
+        if (freshLinked) {
+            fresh.origUri = src.origUri;
+        }
         if (bright >= 0) {
             fresh.bright = bright;
         }
@@ -796,6 +1024,7 @@ public class WallpaperStore {
         } catch (Exception ignored) {
         }
         putPendingTarget(context, inboxId, null);
+        putPendingOrigUri(context, inboxId, null);
     }
 
     /** 列出收件箱中待编辑的文件 id（按名称排序，保证顺序稳定）。 */
@@ -823,7 +1052,8 @@ public class WallpaperStore {
 
     /**
      * 彻底删除一张壁纸：三份文件与记录一起没，<b>所有库</b>里都不再出现它。
-     * 只想让它从某一个库消失（还挂在别的库时不碰文件）用 {@link #removeFromLib}。
+     * 只想让它从某一个库消失（还挂在别的库时不碰文件）用 {@link #removeFromLib}；
+     * 普通删除请走 {@link #moveToTrash}（进最近删除），本方法仅用于回收站永久删除/清理。
      */
     public static void delete(Context context, String id) {
         try {
@@ -861,6 +1091,27 @@ public class WallpaperStore {
     public static List<Item> loadByLib(Context context, String libId) {
         if (LibraryStore.isAll(libId)) {
             return loadAllOrdered(context);
+        }
+        if (LibraryStore.isTrash(libId)) {
+            // 最近删除：特殊归属 __trash__，文件仍在原目录
+            List<Item> result = new ArrayList<>();
+            for (Item item : load(context)) {
+                if (item.isTrashed()) {
+                    result.add(item);
+                }
+            }
+            return result;
+        }
+        if (LibraryStore.isFavorite(libId)) {
+            // 收藏虚拟视图：favorite == true 且不在最近删除，平铺按导入时间倒序（不写入 libIds）
+            List<Item> result = new ArrayList<>();
+            for (Item item : load(context)) {
+                if (item.favorite && !item.isTrashed()) {
+                    result.add(item);
+                }
+            }
+            Collections.sort(result, (a, b) -> Long.compare(b.importedAt, a.importedAt));
+            return result;
         }
         List<Item> result = new ArrayList<>();
         for (Item item : load(context)) {
@@ -953,6 +1204,10 @@ public class WallpaperStore {
                 Integer seen = counts.get(libId);
                 counts.put(libId, seen == null ? 1 : seen + 1);
             }
+            if (item.favorite && !item.isTrashed()) {
+                Integer seen = counts.get(LibraryStore.FAVORITE_ID);
+                counts.put(LibraryStore.FAVORITE_ID, seen == null ? 1 : seen + 1);
+            }
         }
         return counts;
     }
@@ -995,9 +1250,9 @@ public class WallpaperStore {
 
     /**
      * 把若干张壁纸从某个库<b>移除</b>（这一个库不再看得到它们）。
-     * 只挂在这一个库的那些会被彻底删掉（成品图、缩略图、原图三份文件）。
+     * 只挂在这一个库的那些会进入「最近删除」（文件保留，可恢复），不再直接删文件。
      *
-     * @return 被彻底删掉的张数
+     * @return 进入最近删除的张数
      */
     public static int removeFromLib(Context context, List<String> ids, String fromLibId)
             throws Exception {
@@ -1045,7 +1300,7 @@ public class WallpaperStore {
         List<Item> items = load(context);
         List<Item> keep = new ArrayList<>();
         List<Item> moved = new ArrayList<>();
-        List<String> orphaned = new ArrayList<>();
+        int trashed = 0;
         boolean changed = false;
         for (Item item : items) {
             if (ids.contains(item.id) && item.inLib(fromLibId)) {
@@ -1060,8 +1315,10 @@ public class WallpaperStore {
                     continue;
                 }
                 if (item.libIds.isEmpty()) {
-                    // 只挂在这一个库里、这回又没别处去：记录不再进表，文件排到表写成功之后才删
-                    orphaned.add(item.id);
+                    // 只挂在这一个库里、这回又没别处去：不删文件，移入最近删除（可从回收站恢复）
+                    toTrash(item, fromLibId);
+                    trashed++;
+                    keep.add(item);
                     continue;
                 }
             }
@@ -1071,17 +1328,27 @@ public class WallpaperStore {
             return 0;
         }
         keep.addAll(moved);
-        // 先写表再删文件：反过来的话整表写失败就成「记录还在、点开是黑图」——
-        // 而这份表是唯一真相，宁可留下几个没人引用的文件（占地方，但不骗界面）
         saveLibrary(context, keep);
-        for (String id : orphaned) {
-            try {
-                destroyStoredFiles(context, id);
-            } catch (Exception | OutOfMemoryError ignored) {
-                // 表里已经没有这张了，文件删不掉就只是白占地方，不该让整个整理动作报失败
+        return trashed;
+    }
+
+    /** 把一条记录切到最近删除（文件、统计都保留）：记录它原来的归属库与删除时刻。 */
+    private static void toTrash(Item item, String fallbackLibId) {
+        item.trashFrom.clear();
+        for (String lid : item.libIds) {
+            if (lid != null && !lid.isEmpty() && !lid.equals(LibraryStore.TRASH_ID)
+                    && !item.trashFrom.contains(lid)) {
+                item.trashFrom.add(lid);
             }
         }
-        return orphaned.size();
+        if (item.trashFrom.isEmpty() && fallbackLibId != null && !fallbackLibId.isEmpty()
+                && !fallbackLibId.equals(LibraryStore.TRASH_ID)) {
+            item.trashFrom.add(fallbackLibId);
+        }
+        item.libIds.clear();
+        item.libIds.add(LibraryStore.TRASH_ID);
+        item.libId = LibraryStore.TRASH_ID;
+        item.deletedAt = System.currentTimeMillis();
     }
 
     /**
@@ -1090,29 +1357,218 @@ public class WallpaperStore {
      */
     public static void deleteByLib(Context context, String libId) {
         try {
+            if (libId == null || LibraryStore.isVirtual(libId)) {
+                return;
+            }
             List<Item> items = load(context);
-            List<Item> remain = new ArrayList<>();
-            List<String> orphaned = new ArrayList<>();
             boolean changed = false;
             for (Item item : items) {
                 if (!item.inLib(libId)) {
-                    remain.add(item);
                     continue;
                 }
                 changed = true;
-                if (item.leaveLib(libId)) {
-                    // 这库是它唯一的归属：记录连同三份文件一起没，跟删掉一张同口径
-                    orphaned.add(item.id);
-                } else {
-                    remain.add(item);
+                item.leaveLib(libId);
+                if (item.libIds.isEmpty()) {
+                    // 这库是它唯一的归属：不删文件，移入最近删除（trash_from 记下被删的这个库）
+                    item.trashFrom.clear();
+                    item.trashFrom.add(libId);
+                    item.libIds.add(LibraryStore.TRASH_ID);
+                    item.libId = LibraryStore.TRASH_ID;
+                    item.deletedAt = System.currentTimeMillis();
                 }
             }
             if (!changed) {
                 return;
             }
-            saveLibrary(context, remain);
-            for (String id : orphaned) {
-                destroyStoredFiles(context, id);
+            saveLibrary(context, items);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * 详情页/整理移出等原本会彻底删文件的路径改为「移入最近删除」：
+     * 记录 trash_from（原归属集合）与 deleted_at，文件不动、统计保留。
+     */
+    public static boolean moveToTrash(Context context, String id) {
+        if (context == null || id == null || id.isEmpty()) {
+            return false;
+        }
+        try {
+            List<Item> items = load(context);
+            boolean changed = false;
+            for (Item item : items) {
+                if (item.id.equals(id)) {
+                    if (item.isTrashed()) {
+                        return false;
+                    }
+                    toTrash(item, null);
+                    changed = true;
+                    break;
+                }
+            }
+            if (changed) {
+                saveLibrary(context, items);
+            }
+            return changed;
+        } catch (Exception | OutOfMemoryError e) {
+            return false;
+        }
+    }
+
+    /**
+     * 从最近删除恢复：按 trash_from 挂回仍存在的原库（原库已删的跳过）；
+     * 全部不存在时落到默认库（现有第一个库，一个都没有则新建默认库）。
+     * 恢复的条目清掉 trash_from/deleted_at 并追加到表尾。返回恢复张数。
+     */
+    public static int restoreFromTrash(Context context, List<String> ids) {
+        if (context == null || ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        try {
+            List<Item> items = load(context);
+            List<String> existingOrder = new ArrayList<>();
+            java.util.Set<String> existingLibs = new java.util.HashSet<>();
+            String defaultLib = null;
+            for (LibraryStore.Library lib : LibraryStore.load(context)) {
+                if (lib.id != null && !lib.id.isEmpty()) {
+                    existingLibs.add(lib.id);
+                    existingOrder.add(lib.id);
+                    if (defaultLib == null && "默认库".equals(lib.name)) {
+                        defaultLib = lib.id;
+                    }
+                }
+            }
+            List<Item> restored = new ArrayList<>();
+            for (String id : ids) {
+                for (int i = 0; i < items.size(); i++) {
+                    Item item = items.get(i);
+                    if (item.id.equals(id) && item.isTrashed()) {
+                        items.remove(i);
+                        restored.add(item);
+                        break;
+                    }
+                }
+            }
+            if (restored.isEmpty()) {
+                return 0;
+            }
+            String fallback = null;
+            for (Item item : restored) {
+                List<String> targets = new ArrayList<>();
+                for (String lid : item.trashFrom) {
+                    if (existingLibs.contains(lid) && !targets.contains(lid)) {
+                        targets.add(lid);
+                    }
+                }
+                if (targets.isEmpty()) {
+                    if (fallback == null) {
+                        if (defaultLib != null) {
+                            fallback = defaultLib;
+                        } else if (!existingOrder.isEmpty()) {
+                            fallback = existingOrder.get(0);
+                        } else {
+                            LibraryStore.Library created = LibraryStore.create(context, null);
+                            fallback = created.id;
+                            existingOrder.add(fallback);
+                            existingLibs.add(fallback);
+                        }
+                    }
+                    targets.add(fallback);
+                }
+                item.libIds.clear();
+                for (String lid : targets) {
+                    item.libIds.add(lid);
+                }
+                item.libId = item.libIds.get(0);
+                item.trashFrom.clear();
+                item.deletedAt = 0L;
+                // 恢复后按「顺序追加到表尾」：清掉旧库内手动序号，落到该库未排序的尾部
+                item.libOrder.clear();
+                items.add(item);
+            }
+            saveLibrary(context, items);
+            return restored.size();
+        } catch (Exception | OutOfMemoryError e) {
+            return 0;
+        }
+    }
+
+    /** 彻底删除回收站里的若干条目：先写表移除，再删三份文件并清统计。返回删除张数。 */
+    public static int purgeTrash(Context context, List<String> ids) {
+        if (context == null || ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        try {
+            List<Item> items = load(context);
+            List<Item> keep = new ArrayList<>();
+            List<String> removed = new ArrayList<>();
+            for (Item item : items) {
+                if (ids.contains(item.id) && item.isTrashed()) {
+                    removed.add(item.id);
+                } else {
+                    keep.add(item);
+                }
+            }
+            if (removed.isEmpty()) {
+                return 0;
+            }
+            saveLibrary(context, keep);
+            for (String id : removed) {
+                try {
+                    destroyStoredFiles(context, id);
+                } catch (Exception | OutOfMemoryError ignored) {
+                }
+            }
+            return removed.size();
+        } catch (Exception | OutOfMemoryError e) {
+            return 0;
+        }
+    }
+
+    /** 清空最近删除：删掉所有回收站条目的三份文件并清统计。返回删除张数。 */
+    public static int emptyTrash(Context context) {
+        List<String> ids = new ArrayList<>();
+        for (Item item : load(context)) {
+            if (item.isTrashed()) {
+                ids.add(item.id);
+            }
+        }
+        return purgeTrash(context, ids);
+    }
+
+    /**
+     * 到期清理：每天一次（{@link TrashCleanupWorker}），删掉 deleted_at 超过保留天数的条目。
+     * 保留天数选了「不清理」时什么都不做。返回删除张数。
+     */
+    public static int purgeExpiredTrash(Context context) {
+        if (context == null || trashNeverClean(context)) {
+            return 0;
+        }
+        int days = trashRetentionDays(context);
+        long now = System.currentTimeMillis();
+        List<String> expired = new ArrayList<>();
+        for (Item item : load(context)) {
+            if (item.isTrashed() && item.deletedAt > 0L
+                    && now - item.deletedAt > days * DAY_MILLIS) {
+                expired.add(item.id);
+            }
+        }
+        return purgeTrash(context, expired);
+    }
+
+    /** 备份还原后调用：跨设备的 orig_uri 无效，统一清掉（链接项还原为「缺原图」存量壁纸）。 */
+    public static void clearOriginalUris(Context context) {
+        try {
+            List<Item> items = load(context);
+            boolean changed = false;
+            for (Item item : items) {
+                if (item.origUri != null) {
+                    item.origUri = null;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                saveLibrary(context, items);
             }
         } catch (Exception ignored) {
         }
@@ -1669,6 +2125,155 @@ public class WallpaperStore {
         return BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
     }
 
+    /** 仅链接相册：按 content URI 读原图边界（解不开/无权限返回 {0,0}）。 */
+    public static int[] decodeBounds(Context context, Uri uri) {
+        if (context == null || uri == null) {
+            return new int[]{0, 0};
+        }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            if (in != null) {
+                BitmapFactory.decodeStream(in, null, bounds);
+            }
+        } catch (Exception | OutOfMemoryError ignored) {
+        }
+        return new int[]{Math.max(0, bounds.outWidth), Math.max(0, bounds.outHeight)};
+    }
+
+    /** 仅链接相册：与 {@link #decodeCropSource(Context, File)} 同口径，从 URI 解码取景源图。 */
+    public static Bitmap decodeCropSource(Context context, Uri uri) {
+        if (context == null || uri == null) {
+            return null;
+        }
+        int[] bounds = decodeBounds(context, uri);
+        if (bounds[0] <= 0 || bounds[1] <= 0) {
+            return null;
+        }
+        long budget = cropSourceBudget(context);
+        int sample = 1;
+        while (pixelsAt(bounds[0], bounds[1], sample) > budget) {
+            sample *= 2;
+        }
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                return null;
+            }
+            return BitmapFactory.decodeStream(in, null, opts);
+        } catch (Exception | OutOfMemoryError e) {
+            return null;
+        }
+    }
+
+    /** 仅链接相册：与 {@link #decodeRegion(File, Rect, int)} 同口径，从 URI 区域解码。 */
+    public static Bitmap decodeRegion(Context context, Uri uri, Rect region, int maxDim) {
+        if (context == null || uri == null || region == null
+                || region.width() <= 0 || region.height() <= 0) {
+            return null;
+        }
+        BitmapRegionDecoder decoder = null;
+        ParcelFileDescriptor pfd = null;
+        try {
+            pfd = context.getContentResolver().openFileDescriptor(uri, "r");
+            if (pfd != null) {
+                decoder = BitmapRegionDecoder.newInstance(pfd.getFileDescriptor(), false);
+            }
+            if (decoder == null) {
+                return decodeRegionFromWholeUri(context, uri, region, maxDim);
+            }
+            int longest = Math.max(region.width(), region.height());
+            int sample = 1;
+            while (sample * 2L * maxDim <= longest) {
+                sample *= 2;
+            }
+            long budget = decodePixelBudget();
+            while (pixelsAt(region.width(), region.height(), sample) > budget) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            Bitmap regionBitmap = decoder.decodeRegion(region, opts);
+            if (regionBitmap == null) {
+                return null;
+            }
+            Bitmap scaled = scaleToFit(regionBitmap, maxDim);
+            if (scaled != regionBitmap && !regionBitmap.isRecycled()) {
+                regionBitmap.recycle();
+            }
+            return scaled;
+        } catch (Exception | OutOfMemoryError e) {
+            return decodeRegionFromWholeUri(context, uri, region, maxDim);
+        } finally {
+            if (decoder != null) {
+                decoder.recycle();
+            }
+            if (pfd != null) {
+                try {
+                    pfd.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    /** URI 源的区域解码兜底（提供方不支持区域解码时整图解码再映射）。 */
+    private static Bitmap decodeRegionFromWholeUri(Context context, Uri uri, Rect region, int maxDim) {
+        int[] bounds = decodeBounds(context, uri);
+        int fullW = bounds[0];
+        int fullH = bounds[1];
+        if (fullW <= 0 || fullH <= 0) {
+            return null;
+        }
+        int longest = Math.max(region.width(), region.height());
+        int sample = 1;
+        while (sample * 2L * maxDim <= longest) {
+            sample *= 2;
+        }
+        long budget = decodePixelBudget();
+        while (pixelsAt(fullW, fullH, sample) > budget) {
+            sample *= 2;
+        }
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        Bitmap full = null;
+        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            if (in != null) {
+                full = BitmapFactory.decodeStream(in, null, opts);
+            }
+        } catch (Exception | OutOfMemoryError ignored) {
+        }
+        if (full == null) {
+            return null;
+        }
+        Bitmap scaled = null;
+        try {
+            float kx = full.getWidth() / (float) fullW;
+            float ky = full.getHeight() / (float) fullH;
+            Rect src = new Rect(
+                    Math.max(0, Math.round(region.left * kx)),
+                    Math.max(0, Math.round(region.top * ky)),
+                    Math.min(full.getWidth(), Math.round(region.right * kx)),
+                    Math.min(full.getHeight(), Math.round(region.bottom * ky)));
+            if (src.width() <= 0 || src.height() <= 0) {
+                return null;
+            }
+            Bitmap sub = Bitmap.createBitmap(full, src.left, src.top, src.width(), src.height());
+            scaled = scaleToFit(sub, maxDim);
+            if (sub != full && sub != scaled && !sub.isRecycled()) {
+                sub.recycle();
+            }
+            return scaled;
+        } catch (Exception | OutOfMemoryError e) {
+            return null;
+        } finally {
+            if (scaled != full && !full.isRecycled()) {
+                full.recycle();
+            }
+        }
+    }
+
     /**
      * 裁剪页预览的像素预算：屏幕像素的 2 倍，但仍不超过 {@link #decodePixelBudget()}，
      * 免得在小屏机上把这条链的 OOM 保险一并削掉。
@@ -1906,6 +2511,15 @@ public class WallpaperStore {
             }
             if (item.link != null) {
                 obj.put("link", item.link);
+            }
+            if (item.hasOriginalUri()) {
+                obj.put("orig_uri", item.origUri);
+            }
+            if (!item.trashFrom.isEmpty()) {
+                obj.put("trash_from", new JSONArray(item.trashFrom));
+            }
+            if (item.deletedAt > 0L) {
+                obj.put("deleted_at", item.deletedAt);
             }
             // 各库内的手动顺序：没排过的图不写，老文件字节不变；旧版本读到不认识的键直接忽略
             if (!item.libOrder.isEmpty()) {
