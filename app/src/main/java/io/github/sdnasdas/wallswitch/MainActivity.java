@@ -937,7 +937,12 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        long fallbackMs = estimateLocateFallbackMs(position);
+        // 距离只在起滚时量一次：scroller 每个 seek step 都问速度，不能在回调里反复遍历子视图。
+        final int travelPx = locateTravelPx(position);
+        final float screens = travelPx / (float) Math.max(1, libraryRecycler.getHeight());
+        final float msPerPixel = 25f / getResources().getDisplayMetrics().densityDpi
+                * locateSpeedFactor(screens);
+        long fallbackMs = estimateLocateFallbackMs(travelPx, msPerPixel);
         locateDeadline = SystemClock.uptimeMillis() + fallbackMs;
         locateScrollListener = new RecyclerView.OnScrollListener() {
             @Override
@@ -959,15 +964,15 @@ public class MainActivity extends AppCompatActivity {
         LinearSmoothScroller scroller = new LinearSmoothScroller(this) {
             @Override
             protected float calculateSpeedPerPixel(DisplayMetrics displayMetrics) {
-                // 约 25ms/英寸：80 张库约 1 秒内滑到，过程仍清楚可见。
-                return 25f / displayMetrics.densityDpi;
+                // 约 25ms/英寸：80 张库约 1 秒内滑到；近距离按 locateSpeedFactor 放慢，过程仍清楚可见。
+                return msPerPixel;
             }
 
             @Override
             protected void onTargetFound(@NonNull View targetView, RecyclerView.State state,
                                          @NonNull Action action) {
                 int dy = targetView.getTop() - libraryRecycler.getPaddingTop() - dp(16);
-                action.update(0, dy, 180, null);
+                action.update(0, dy, locateSettleMs(screens), null);
             }
         };
         scroller.setTargetPosition(position);
@@ -975,13 +980,39 @@ public class MainActivity extends AppCompatActivity {
         libraryRecycler.postDelayed(() -> finishLocateIfIdle(libId, wallpaperId, generation), 50L);
     }
 
-    private long estimateLocateFallbackMs(int position) {
+    /** 目标距当前首行的滚动距离（像素）；首行取不到时按第 1 行算。 */
+    private int locateTravelPx(int position) {
         int firstVisible = wallpaperLayout.findFirstVisibleItemPosition();
         if (firstVisible <= 0) firstVisible = 1;
         int rows = Math.max(1, Math.abs(position - firstVisible) / wallpaperColumns);
         int cell = Math.max(1, libraryRecycler.getWidth() / wallpaperColumns);
-        float msPerPixel = 25f / getResources().getDisplayMetrics().densityDpi;
-        long travelMs = (long) (rows * cell * msPerPixel);
+        return rows * cell;
+    }
+
+    /** 一屏内放慢到 1.8 倍（过程看得清），三屏以上回到原速，中间线性过渡。 */
+    private static float locateSpeedFactor(float screens) {
+        if (screens <= 1f) {
+            return 1.8f;
+        }
+        if (screens >= 3f) {
+            return 1f;
+        }
+        return 1.8f - 0.4f * (screens - 1f);
+    }
+
+    /** 收尾时长：近距离 140ms、远距离 260ms，同样按屏数线性过渡。 */
+    private static int locateSettleMs(float screens) {
+        if (screens <= 1f) {
+            return 140;
+        }
+        if (screens >= 3f) {
+            return 260;
+        }
+        return Math.round(140 + 60 * (screens - 1f));
+    }
+
+    private long estimateLocateFallbackMs(int travelPx, float msPerPixel) {
+        long travelMs = (long) (travelPx * msPerPixel);
         return Math.max(900L, Math.min(3000L, travelMs + 600L));
     }
 
@@ -3758,8 +3789,8 @@ public class MainActivity extends AppCompatActivity {
 
         /** 最近删除没有头部（不预留封面与设为桌面/锁屏的占位）；其它库照常显示头部。 */
         private boolean showHeader() {
-            LibraryStore.Library lib = currentLib();
-            return lib == null || !LibraryStore.isTrash(lib.id);
+            String id = currentLibId();
+            return id == null || !LibraryStore.isTrash(id);
         }
 
         /** 头部占用的适配器格数（0 或 1）：条目下标换算适配器下标统一加它。 */

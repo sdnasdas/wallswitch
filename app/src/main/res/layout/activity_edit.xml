@@ -38,7 +38,9 @@
             android:orientation="vertical">
 
             <!-- 顶部一排浮动键：不再垫整条深色底（那两条会盖住取景区上下沿，看不全构图），
-                 每颗键自带半透明底，亮图上照样读得清。圆键用 ImageButton + 圆形底保证图标居中。 -->
+                 每颗键自带半透明底，亮图上照样读得清。圆键用 ImageButton + 圆形底保证图标居中。
+                 左端是唯一的退出键：导入模式显式写「取消导入」，其他模式是 ✕ 图标键，两者同位互斥
+                 （原先底部还单占一行，跟左上角的 ✕ 其实是同一个动作的两个入口，还把底部撑高一行）。 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -57,23 +59,27 @@
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_close" />
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
                 <io.github.sdnasdas.wallswitch.LiquidGlassButton
-                    android:id="@+id/btn_reset_crop"
+                    android:id="@+id/btn_cancel_import"
                     android:layout_width="wrap_content"
                     android:layout_height="44dp"
                     android:minWidth="0dp"
                     android:minHeight="44dp"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp"
-                    android:text="@string/edit_reset_crop"
+                    android:text="@string/edit_cancel_import"
+                    android:textAllCaps="false"
                     android:textColor="@android:color/white"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:visibility="gone" />
 
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <!-- 右端只留「实景预览」与「⋯」两颗：重置取景、成品图格式都收进「⋯」菜单；
+                     桌面图标预览不再有键 —— 单击画面就是它的入口（上面那颗提示胶囊里写着）。 -->
                 <io.github.sdnasdas.wallswitch.LiquidGlassButton
                     android:id="@+id/btn_home_preview"
                     android:layout_width="wrap_content"
@@ -81,24 +87,25 @@
                     android:layout_marginStart="8dp"
                     android:minWidth="0dp"
                     android:minHeight="44dp"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
                     android:text="@string/home_preview_entry"
                     android:textColor="@android:color/white"
-                    android:textSize="14sp" />
+                    android:textSize="13sp" />
 
                 <io.github.sdnasdas.wallswitch.LiquidGlassImageButton
-                    android:id="@+id/btn_launcher_preview"
+                    android:id="@+id/btn_more"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:layout_marginStart="8dp"
-                    android:contentDescription="@string/edit_preview_toggle"
-                    android:padding="11dp"
+                    android:contentDescription="@string/stage_more"
+                    android:padding="12dp"
                     android:scaleType="centerInside"
-                    android:src="@drawable/ic_apps" />
+                    android:src="@drawable/ic_more_vert" />
             </LinearLayout>
 
             <TextView
+                android:id="@+id/edit_hint_pill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
@@ -181,8 +188,8 @@
                 android:textSize="14sp" />
         </LinearLayout>
 
-        <!-- 底部：导入模式下多一颗显式的「取消导入」（原先只有左上角 ✕/返回手势），
-             下面仍是左边成品图格式胶囊、右边「保存取景」主按钮 -->
+        <!-- 底部：上面是壁纸亮度条，下面左边成品图格式胶囊、右边「保存取景」主按钮。
+             导入模式那颗显式的「取消导入」挪到顶栏左端了（与 ✕ 同位互斥），底部不再单占一行。 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -192,21 +199,6 @@
             android:paddingTop="8dp"
             android:paddingEnd="16dp"
             android:paddingBottom="12dp">
-
-            <io.github.sdnasdas.wallswitch.LiquidGlassButton
-                android:id="@+id/btn_cancel_import"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:layout_gravity="start"
-                android:minWidth="0dp"
-                android:minHeight="44dp"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:text="@string/edit_cancel_import"
-                android:textAllCaps="false"
-                android:textColor="@android:color/white"
-                android:textSize="14sp"
-                android:visibility="gone" />
 
             <!-- 壁纸亮度：拖动只改取景预览（CropView 与实景预览同步压暗），确认保存时写 library.json -->
             <LinearLayout
@@ -252,24 +244,12 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
+            <!-- 底部只剩主操作：成品图格式移进顶栏「⋯」菜单，保存取景靠右（位置不变，保住肌肉记忆） -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
-
-                <io.github.sdnasdas.wallswitch.LiquidGlassButton
-                    android:id="@+id/btn_full_format"
-                    android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:maxLines="1"
-                    android:minWidth="0dp"
-                    android:minHeight="44dp"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:textAllCaps="false"
-                    android:textColor="@android:color/white"
-                    android:textSize="13sp" />
 
                 <View
                     android:layout_width="0dp"

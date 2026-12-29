@@ -7,4 +7,6 @@
     <string name="edit_cancel_import">取消导入</string>
     <string name="edit_format_title">成品图格式</string>
     <string name="edit_format_entry">成品图 · %1$s</string>
+    <string name="edit_launcher_preview_missing">未上传桌面图标预览图，可使用实景预览或上传截图</string>
+    <string name="edit_launcher_preview_upload">上传</string>
 </resources>

@@ -310,10 +310,10 @@ public class StatusNotifier {
     static void bindThermalLevel(Context ctx, RemoteViews views) {
         int level = WallSwitchService.currentThermalStatus(ctx);
         if (level < 0) {
-            views.setViewVisibility(R.id.notif_thermal, View.GONE);
+            views.setViewVisibility(R.id.notif_thermal_wrap, View.GONE);
             return;
         }
-        views.setViewVisibility(R.id.notif_thermal, View.VISIBLE);
+        views.setViewVisibility(R.id.notif_thermal_wrap, View.VISIBLE);
         views.setTextViewText(R.id.notif_thermal, ctx.getString(R.string.notif_thermal_level, level));
         int bg;
         int fg;
@@ -329,10 +329,11 @@ public class StatusNotifier {
         }
         views.setInt(R.id.notif_thermal, "setBackgroundResource", bg);
         views.setTextColor(R.id.notif_thermal, ctx.getColor(fg));
-        // 与温度之间留 8dp；温度没显示时紧接开关（开关也没有就贴行首）
+        // 与温度之间留 8dp；温度没显示时紧接开关（开关也没有就贴行首）。
+        // 间距设在无背景的 wrapper 上，胶囊里那颗 TextView 的内边距始终 6/6 对称、文字居中
         boolean hasTemp = WallSwitchService.readBatteryTempTenths(ctx) >= 0;
         int start = hasTemp || PinnedWallpaper.isConfigured(ctx) ? dp(ctx, 8) : 0;
-        views.setViewPadding(R.id.notif_thermal, start, 0, 0, 0);
+        views.setViewPadding(R.id.notif_thermal_wrap, start, 0, 0, 0);
     }
 
     private static int dp(Context ctx, int value) {

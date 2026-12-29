@@ -19,7 +19,7 @@
 // 把 GLSurfaceView 的 GLThread/EglHelper/配置选择器改造成面向壁纸 SurfaceHolder 的版本
 //（壁纸没有 View 树，无法直接使用 GLSurfaceView）。
 
-package net.rbgrn.android.glwallpaperservice;
+package io.github.sdnasdas.wallswitch.glwallpaper;
 
 import java.io.Writer;
 import java.util.ArrayList;
@@ -33,8 +33,8 @@ import javax.microedition.khronos.egl.EGLSurface;
 import javax.microedition.khronos.opengles.GL;
 import javax.microedition.khronos.opengles.GL10;
 
-import net.rbgrn.android.glwallpaperservice.BaseConfigChooser.ComponentSizeChooser;
-import net.rbgrn.android.glwallpaperservice.BaseConfigChooser.SimpleEGLConfigChooser;
+import io.github.sdnasdas.wallswitch.glwallpaper.BaseConfigChooser.ComponentSizeChooser;
+import io.github.sdnasdas.wallswitch.glwallpaper.BaseConfigChooser.SimpleEGLConfigChooser;
 import android.opengl.GLSurfaceView;
 import android.service.wallpaper.WallpaperService;
 import android.util.Log;

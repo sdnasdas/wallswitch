@@ -17,7 +17,7 @@
 // 来源：AOSP GLSurfaceView（2008，Apache 2.0）→ net.rbgrn 的 GLWallpaperService
 // → Muzei gl-wallpaper 模块（https://github.com/muzei/muzei），均 Apache 2.0。
 
-package net.rbgrn.android.glwallpaperservice;
+package io.github.sdnasdas.wallswitch.glwallpaper;
 
 import android.opengl.GLSurfaceView;
 

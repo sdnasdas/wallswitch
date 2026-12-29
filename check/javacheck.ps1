@@ -62,7 +62,7 @@ Set-Content -Path (Join-Path $work 'stubs\io\github\sdnasdas\wallswitch\R.java')
 
 # 2) javac 类型检查（sourcepath 挂上桩目录，androidx 引用由桩解析）
 #    用参数数组传递，避免 PowerShell 5.1 对 native 参数的解析问题
-#    递归收集整个 app/src/main/java（含 vendor 进来的 net.rbgrn 子包）
+#    递归收集整个 app/src/main/java（含 vendor 进来的 glwallpaper 子包）
 $files = @(Get-ChildItem $src -Recurse -Filter '*.java' | ForEach-Object { $_.FullName })
 $javacArgs = @(
     '-J-Duser.language=en',

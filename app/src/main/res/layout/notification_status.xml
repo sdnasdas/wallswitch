@@ -116,19 +116,27 @@
 
                 <!-- 系统热档位（「2 档」这类），纯参考：闸门实际按电池温度判，这枚胶囊只告诉你
                      厂商温控现在报的是第几档。颜色跟档位走（低灰 / 中琥珀 / 高红），
-                     Android 10 以下没有这个接口，整颗 GONE。 -->
-                <TextView
-                    android:id="@+id/notif_thermal"
+                     Android 10 以下没有这个接口，整颗 GONE。
+                     外面包一层无背景的 FrameLayout：与温度之间的 8dp 间距设在它的 padding 上，
+                     TextView 自己保持 6/6 对称内边距，文字才能在胶囊里真正居中。 -->
+                <FrameLayout
+                    android:id="@+id/notif_thermal_wrap"
                     android:layout_width="wrap_content"
-                    android:layout_height="18dp"
-                    android:background="@drawable/notif_thermal_low"
-                    android:gravity="center"
-                    android:maxLines="1"
-                    android:minWidth="32dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
+                    android:layout_height="wrap_content"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/notif_thermal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="18dp"
+                        android:background="@drawable/notif_thermal_low"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:minWidth="32dp"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:textSize="11sp" />
+                </FrameLayout>
             </LinearLayout>
 
             <LinearLayout

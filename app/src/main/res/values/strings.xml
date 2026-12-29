@@ -2,7 +2,7 @@
 <resources>
     <!-- 改版试用期专用：和线上那版并存安装时，桌面名、动态壁纸选择器、通知设置里要靠这个名字分开。
          合并回 main 前改回「wallpaper」（和 build.gradle 里的 .redesign 后缀一起删）。 -->
-    <string name="app_name">wallpaper</string>
+    <string name="app_name">分刻壁纸</string>
     <!-- 标题栏：应用名 + 版本号（便于确认手机上装的是哪一版） -->
     <string name="title_with_version">%1$s v%2$s</string>
     <string name="add_wallpaper">添加壁纸</string>

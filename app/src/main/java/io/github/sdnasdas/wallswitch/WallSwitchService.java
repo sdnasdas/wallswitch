@@ -27,7 +27,7 @@ import android.view.ViewConfiguration;
 import io.github.sdnasdas.wallswitch.gl.MotionSource;
 import io.github.sdnasdas.wallswitch.gl.WallpaperRenderer;
 
-import net.rbgrn.android.glwallpaperservice.GLWallpaperService;
+import io.github.sdnasdas.wallswitch.glwallpaper.GLWallpaperService;
 
 import java.io.File;
 import java.io.OutputStream;

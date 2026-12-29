@@ -4,17 +4,25 @@ import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Process;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -68,6 +76,11 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
     private CropView cropView;
     private Button btnConfirm;
     private LauncherPreviewOverlay overlay;
+    /** 取景页的玻璃取样源：底图录进 RenderNode，顶栏玻璃键与「⋯」菜单都从它取色。 */
+    private GlassSource glassSource;
+    /** 顶栏「⋯」菜单的同窗口浮层（展开时挂在 edit_root 下）。 */
+    private ViewGroup editMoreOverlay;
+    private StageGlassView editMoreGlass;
     private ActivityResultLauncher<PickVisualMediaRequest> shotLauncher;
     private SeekBar brightnessSlider;
     private TextView brightnessPercent;
@@ -110,6 +123,8 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
     private View noticeBar;
     private TextView noticeText;
     private View noticeLinkButton;
+    /** 顶栏那行操作说明胶囊：状态提示条出现时它让位，顶部最多只留一层胶囊。 */
+    private View hintPill;
     private ActivityResultLauncher<PickVisualMediaRequest> linkOriginalLauncher;
     /** 确认落盘是否在跑：跑着的时候再次确认/取消/关联原图都不接新活。 */
     private volatile boolean confirmRunning;
@@ -130,15 +145,14 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_edit);
-        GlassSource editGlassSource = findViewById(R.id.edit_glass_source);
-        for (int id : new int[]{R.id.btn_cancel, R.id.btn_reset_crop, R.id.btn_home_preview,
-                R.id.btn_launcher_preview, R.id.btn_cancel_import, R.id.btn_full_format,
-                R.id.btn_confirm, R.id.btn_link_original}) {
+        glassSource = findViewById(R.id.edit_glass_source);
+        for (int id : new int[]{R.id.btn_cancel, R.id.btn_cancel_import, R.id.btn_home_preview,
+                R.id.btn_more, R.id.btn_confirm, R.id.btn_link_original}) {
             View glassButton = findViewById(id);
             if (glassButton instanceof LiquidGlassButton) {
-                ((LiquidGlassButton) glassButton).setGlassSource(editGlassSource);
+                ((LiquidGlassButton) glassButton).setGlassSource(glassSource);
             } else if (glassButton instanceof LiquidGlassImageButton) {
-                ((LiquidGlassImageButton) glassButton).setGlassSource(editGlassSource);
+                ((LiquidGlassImageButton) glassButton).setGlassSource(glassSource);
             }
         }
         overlay = findViewById(R.id.launcher_overlay);
@@ -165,10 +179,10 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         noticeBar = findViewById(R.id.edit_notice_bar);
         noticeText = findViewById(R.id.tv_edit_notice);
         noticeLinkButton = findViewById(R.id.btn_link_original);
+        hintPill = findViewById(R.id.edit_hint_pill);
         if (noticeLinkButton != null) {
             noticeLinkButton.setOnClickListener(v -> pickOriginalForLinking());
         }
-        bindFullFormatPill();
         // 全面屏/刘海屏适配：只让浮层（提示 / 加载中 / 按钮）避开状态栏与底部手势条；
         // 裁剪区本身保持满屏，取景框比例才等于壁纸上屏区域（否则预览与实况不一致）
         InsetsHelper.apply(this, R.id.edit_controls);
@@ -200,11 +214,15 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         setupBrightnessControl();
         btnConfirm.setOnClickListener(v -> onConfirm());
         findViewById(R.id.btn_cancel).setOnClickListener(v -> onCancel());
+        // 退出键只有一颗，固定在顶栏左端：导入模式显式写「取消导入」，其他模式是 ✕ 图标键，两者同位互斥。
+        // 以前「取消导入」在底部单占一行，跟左上角的 ✕ 是同一个动作的两个入口，白白把底部撑高一行。
+        boolean importMode = itemId == null;
         View cancelImport = findViewById(R.id.btn_cancel_import);
         if (cancelImport != null) {
-            cancelImport.setVisibility(itemId == null ? View.VISIBLE : View.GONE);
+            cancelImport.setVisibility(importMode ? View.VISIBLE : View.GONE);
             cancelImport.setOnClickListener(v -> onCancel());
         }
+        findViewById(R.id.btn_cancel).setVisibility(importMode ? View.GONE : View.VISIBLE);
         // 返回手势 / 返回键必须等同左上角 ✕：系统默认只 finish，导入模式下收件箱那张没丢，
         // 回到主界面 onResume 看见收件箱里还有它，又把同一张原样打开 ——
         // 连续导入时表现为「返回放弃不了这一张」。桌面图标预览开着时先收预览（与单张详情页一致）。
@@ -213,51 +231,41 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
             public void handleOnBackPressed() {
                 if (overlay != null && overlay.getVisibility() == View.VISIBLE) {
                     overlay.setVisibility(View.GONE);
-                    syncPreviewButton();
                     return;
                 }
                 onCancel();
             }
         });
-        findViewById(R.id.btn_reset_crop).setOnClickListener(v -> {
-            if (loading || confirmRunning) {
-                return;
-            }
-            cropView.resetCrop();
-            Toast.makeText(this, R.string.edit_reset_crop_done, Toast.LENGTH_SHORT).show();
-        });
+        // 顶栏「⋯」：重置取景 / 成品图格式两行（低频功能收进菜单，顶栏只留退出、实景预览与它）
+        findViewById(R.id.btn_more).setOnClickListener(v -> showEditMore());
         chooseSource();
         startDecode();
     }
 
-    /** 格式选择沿用全局偏好，只在保存取景时写入成品图。 */
-    private void bindFullFormatPill() {
-        TextView entry = findViewById(R.id.btn_full_format);
-        paintFullFormatPill(entry);
-        entry.setOnClickListener(v -> {
-            if (loading || confirmRunning) {
-                return;
-            }
-            new AppAlertDialogBuilder(this)
-                    .setTitle(R.string.edit_format_title)
-                    .setSingleChoiceItems(new String[]{getString(R.string.fmt_full_jpeg),
-                                    getString(R.string.fmt_full_png)},
-                            WallpaperStore.fullPrefersJpeg(this) ? 0 : 1, (dialog, which) -> {
-                                if (!loading && !confirmRunning) {
-                                    WallpaperStore.setFullPrefersJpeg(this, which == 0);
-                                    paintFullFormatPill(entry);
-                                }
-                                dialog.dismiss();
-                            })
-                    .setNegativeButton(R.string.cancel, null)
-                    .show();
-        });
+    /** 成品图格式沿用全局偏好，只在保存取景时写入成品图。入口在顶栏「⋯」菜单里。 */
+    private void showFormatPicker() {
+        if (loading || confirmRunning) {
+            return;
+        }
+        new AppAlertDialogBuilder(this)
+                .setTitle(R.string.edit_format_title)
+                .setSingleChoiceItems(new String[]{getString(R.string.fmt_full_jpeg),
+                                getString(R.string.fmt_full_png)},
+                        WallpaperStore.fullPrefersJpeg(this) ? 0 : 1, (dialog, which) -> {
+                            if (!loading && !confirmRunning) {
+                                WallpaperStore.setFullPrefersJpeg(this, which == 0);
+                            }
+                            dialog.dismiss();
+                        })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
-    private void paintFullFormatPill(TextView entry) {
-        entry.setText(getString(R.string.edit_format_entry,
+    /** 「⋯」菜单里那行的文案：成品图 · JPEG / 成品图 · 无损 PNG。 */
+    private String formatEntryText() {
+        return getString(R.string.edit_format_entry,
                 getString(WallpaperStore.fullPrefersJpeg(this)
-                        ? R.string.fmt_full_jpeg : R.string.fmt_full_png)));
+                        ? R.string.fmt_full_jpeg : R.string.fmt_full_png));
     }
 
     /** 亮度条：20%~100% 连续可拖（SeekBar 用 0~80 映射），只改预览不落盘；确认保存时随成品图一起写回。 */
@@ -517,10 +525,18 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         }
         if (resId == 0) {
             noticeBar.setVisibility(View.GONE);
+            // 状态提示没了，把操作说明胶囊放回顶部
+            if (hintPill != null) {
+                hintPill.setVisibility(View.VISIBLE);
+            }
             return;
         }
         noticeText.setText(resId);
         noticeBar.setVisibility(View.VISIBLE);
+        // 顶部最多留一层胶囊：状态提示条出现时让操作说明胶囊让位（两块同款胶囊叠着显得重复）
+        if (hintPill != null) {
+            hintPill.setVisibility(View.GONE);
+        }
         if (noticeLinkButton != null) {
             noticeLinkButton.setVisibility(withLinkButton ? View.VISIBLE : View.GONE);
         }
@@ -634,8 +650,7 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         if (btnConfirm != null) {
             btnConfirm.setEnabled(enabled);
         }
-        for (int id : new int[]{R.id.btn_full_format, R.id.btn_reset_crop,
-                R.id.btn_launcher_preview, R.id.btn_home_preview, R.id.btn_link_original}) {
+        for (int id : new int[]{R.id.btn_home_preview, R.id.btn_more, R.id.btn_link_original}) {
             View control = findViewById(id);
             if (control != null) {
                 control.setEnabled(enabled);
@@ -991,6 +1006,7 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
     @Override
     protected void onDestroy() {
         ++decodeGeneration;
+        dismissEditMore();
         if (HomePreview.isOwnedBy(this)) {
             HomePreview.stop();
         }
@@ -1002,29 +1018,16 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
     }
 
     /**
-     * 「桌面图标预览」两个入口同一个开关：单击取景区（老用法，CropView 已按位移与时长把轻点和
-     * 拖动/捏合分开，不会误触）+ 顶栏右侧那颗键（v3.134 加的，看得见、还能显示开没开）。
-     * 还没设过全局底图时，第一次点会去相册选一张（选完存成全局底图，以后不用再选）。
+     * 「桌面图标预览」现在只有单击取景区这一个入口（顶栏那颗网格键已撤掉，顶部提示胶囊里写着怎么用；
+     * CropView 已按位移与时长把轻点和拖动/捏合分开，不会误触）。
+     * 还没设过全局底图时，第一次单击不再直接调起选图器 —— 先问一句：可以上传一张首页截图，
+     * 或者改用实景预览。
      */
     private void setupLauncherPreview() {
         if (cropView == null || overlay == null) {
             return;
         }
         cropView.setOnTapListener(this::toggleLauncherPreview);
-        View toggle = findViewById(R.id.btn_launcher_preview);
-        if (toggle != null) {
-            toggle.setOnClickListener(v -> toggleLauncherPreview());
-        }
-        syncPreviewButton();
-    }
-
-    /** 开着时键高亮、关着时常态；不再用整体半透明，保持玻璃质感与图标清晰。 */
-    private void syncPreviewButton() {
-        View toggle = findViewById(R.id.btn_launcher_preview);
-        if (toggle != null && overlay != null) {
-            toggle.setAlpha(1f);
-            toggle.setSelected(overlay.getVisibility() == View.VISIBLE);
-        }
     }
 
     private void toggleLauncherPreview() {
@@ -1033,17 +1036,127 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         }
         if (overlay.getVisibility() == View.VISIBLE) {
             overlay.setVisibility(View.GONE);
-            syncPreviewButton();
             return;
         }
         if (overlay.hasScreenshot()) {
             overlay.setVisibility(View.VISIBLE);
-            syncPreviewButton();
             return;
         }
+        // 没上传过桌面图标预览图：不直接调起选图器，先把「实景预览」这条路说清楚
+        new AppAlertDialogBuilder(this)
+                .setTitle(R.string.edit_preview_toggle)
+                .setMessage(R.string.edit_launcher_preview_missing)
+                .setPositiveButton(R.string.edit_launcher_preview_upload,
+                        (dialog, which) -> pickLauncherScreenshot())
+                .setNegativeButton(R.string.close, null)
+                .show();
+    }
+
+    /** 调起相册选一张首页截图（桌面图标预览的底图）；选完存成全局底图，以后不用再选。 */
+    private void pickLauncherScreenshot() {
         PickVisualMediaRequest.Builder builder = new PickVisualMediaRequest.Builder();
         builder.setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE);
         shotLauncher.launch(builder.build());
+    }
+
+    /**
+     * 顶栏「⋯」：重置取景 / 成品图格式两行。
+     * 同窗口玻璃浮层，往按钮下方弹、右对齐 —— 与此刻页那个「⋯」菜单同一套实现
+     * （{@link StageGlassView} 吃 {@link GlassSource}，Android 13+ 出玻璃，低版本退半透底）。
+     */
+    private void showEditMore() {
+        if (loading || confirmRunning) {
+            return;
+        }
+        if (editMoreOverlay != null) {
+            dismissEditMore();
+            return;
+        }
+        ViewGroup root = findViewById(R.id.edit_root);
+        View more = findViewById(R.id.btn_more);
+        if (root == null || more == null) {
+            return;
+        }
+        StageGlassView glass = new StageGlassView(this);
+        glass.setOrientation(LinearLayout.VERTICAL);
+        glass.setCornerRadiusPx(dp(18));
+        glass.setClickable(true);
+
+        View content = getLayoutInflater().inflate(R.layout.popup_edit_more, glass, false);
+        TextView formatRow = content.findViewById(R.id.row_full_format);
+        formatRow.setText(formatEntryText());
+        applyMoreRowStyle(content.findViewById(R.id.row_reset_crop));
+        applyMoreRowStyle(formatRow);
+        glass.addView(content);
+        glass.setSource(glassSource);
+
+        content.findViewById(R.id.row_reset_crop).setOnClickListener(v -> {
+            dismissEditMore();
+            if (loading || confirmRunning) {
+                return;
+            }
+            cropView.resetCrop();
+            Toast.makeText(this, R.string.edit_reset_crop_done, Toast.LENGTH_SHORT).show();
+        });
+        formatRow.setOnClickListener(v -> {
+            dismissEditMore();
+            showFormatPicker();
+        });
+
+        content.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int width = content.getMeasuredWidth();
+        int height = content.getMeasuredHeight();
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setClickable(true);
+        overlay.setOnClickListener(v -> dismissEditMore());
+        FrameLayout.LayoutParams menuParams = new FrameLayout.LayoutParams(width, height,
+                Gravity.TOP | Gravity.LEFT);
+        overlay.addView(glass, menuParams);
+        root.addView(overlay, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 同窗口坐标：顶边贴按钮下沿、右沿贴按钮右沿，并给窗口边缘留 8dp。
+        int[] pos = new int[2];
+        int[] rootPos = new int[2];
+        more.getLocationInWindow(pos);
+        root.getLocationInWindow(rootPos);
+        int margin = dp(8);
+        int x = pos[0] - rootPos[0] + more.getWidth() - width;
+        int y = pos[1] - rootPos[1] + more.getHeight() + margin;
+        int maxX = Math.max(margin, root.getWidth() - width - margin);
+        int maxY = Math.max(margin, root.getHeight() - height - margin);
+        menuParams.leftMargin = Math.max(margin, Math.min(x, maxX));
+        menuParams.topMargin = Math.max(margin, Math.min(y, maxY));
+        glass.setLayoutParams(menuParams);
+        editMoreOverlay = overlay;
+        editMoreGlass = glass;
+    }
+
+    private void dismissEditMore() {
+        ViewGroup overlay = editMoreOverlay;
+        StageGlassView glass = editMoreGlass;
+        editMoreOverlay = null;
+        editMoreGlass = null;
+        if (glass != null) {
+            glass.setSource(null);
+        }
+        if (overlay != null && overlay.getParent() instanceof ViewGroup) {
+            ((ViewGroup) overlay.getParent()).removeView(overlay);
+        }
+    }
+
+    /** 菜单行的水波纹底：圆角白底 + 半透白波纹（与此刻页那个「⋯」菜单同款）。 */
+    private void applyMoreRowStyle(View row) {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(GradientDrawable.RECTANGLE);
+        mask.setCornerRadius(dp(10));
+        mask.setColor(Color.WHITE);
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, mask));
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void requestHomePreview() {
@@ -1141,7 +1254,6 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
                 previewEntryOverlayVisible = overlay.getVisibility() == View.VISIBLE;
                 previewWasStarted = true;
                 overlay.setVisibility(View.GONE);
-                syncPreviewButton();
                 HomePreview.start(this, this, preview, frame, editBrightness,
                         withRemote, editorReturnIntent());
                 if (!withRemote) {
@@ -1215,7 +1327,6 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
         if (previewWasStarted) {
             overlay.setVisibility(previewEntryOverlayVisible ? View.VISIBLE : View.GONE);
             previewWasStarted = false;
-            syncPreviewButton();
         }
     }
 
@@ -1296,7 +1407,6 @@ public class EditActivity extends AppCompatActivity implements HomePreview.Host 
                 }
                 overlay.setScreenshot(keyed);
                 overlay.setVisibility(View.VISIBLE);
-                syncPreviewButton();
                 if (saved) {
                     Toast.makeText(this, R.string.launcher_overlay_saved, Toast.LENGTH_SHORT).show();
                 }

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 取景页顶栏「⋯」菜单的内容：重置取景 / 成品图格式两行。
+     外层由 EditActivity 包成同窗口 StageGlassView，位置按「更多」按钮下方、右对齐摆放
+     （与此刻页那个「⋯」菜单同一套实现，只是一个往上弹、一个往下弹）。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp">
+
+    <TextView
+        android:id="@+id/row_reset_crop"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="?android:attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:minWidth="180dp"
+        android:minHeight="48dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:text="@string/edit_reset_crop"
+        android:textAppearance="?android:attr/textAppearanceListItem"
+        android:textColor="@color/image_ink" />
+
+    <TextView
+        android:id="@+id/row_full_format"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="?android:attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:minWidth="180dp"
+        android:minHeight="48dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:textAppearance="?android:attr/textAppearanceListItem"
+        android:textColor="@color/image_ink" />
+</LinearLayout>
