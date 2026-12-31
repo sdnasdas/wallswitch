@@ -22,6 +22,16 @@ public class LivePhotoFilesTest {
         assertTrue(LivePhotoFiles.isMp4(source));
     }
 
+    @Test public void recognizesQuickTimeBrandWithoutMp4CompatibleBrands() throws Exception {
+        // 真样本的 ftyp 只有 20 字节：major 与唯一兼容品牌都是 "qt  "，不带 isom/mp42
+        File source = folder.newFile("quicktime-ftyp");
+        Files.write(source.toPath(), ByteBuffer.allocate(20).putInt(20)
+                .put("ftyp".getBytes(StandardCharsets.US_ASCII))
+                .put("qt  ".getBytes(StandardCharsets.US_ASCII)).putInt(0)
+                .put("qt  ".getBytes(StandardCharsets.US_ASCII)).array());
+        assertTrue(LivePhotoFiles.isMp4(source));
+    }
+
     @Test public void rejectsImageContainersAndJpegLive() throws Exception {
         for (String brand : new String[]{"avif", "heic", "mif1"}) {
             File source = folder.newFile(brand);

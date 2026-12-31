@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.util.Log;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -66,6 +67,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 @OptIn(markerClass = UnstableApi.class)
 public final class VideoTrimActivity extends AppCompatActivity {
+    private static final String TAG = "VideoTrimActivity";
     /**
      * 独立「视频转 Live」的输入：相册/文件选择器给的视频 Uri。
      * 带着它这一页就是「裁完存相册」，不带着它仍是导入壁纸那条（源在收件箱、成品交回编辑页取景）。
@@ -253,6 +255,7 @@ public final class VideoTrimActivity extends AppCompatActivity {
         List<Bitmap> frames = new ArrayList<>();
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         try {
+            normalizeSource();
             retriever.setDataSource(source.getAbsolutePath());
             if (!"yes".equals(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO))) {
                 throw new IOException("文件中没有视频轨");
@@ -266,7 +269,11 @@ public final class VideoTrimActivity extends AppCompatActivity {
                 initial.setCover(restored.getLong("cover", initial.coverMs()));
             }
             for (int i = 0; i < 8 && !closed; i++) {
-                frames.add(frameAtUs(retriever, (duration - 1) * 1000 * i / 7, 160));
+                // 取不到就少放一张：整批放弃会让这一页直接失败，比缺一张缩略图难受得多
+                Bitmap frame = frameAtUsOrNull(retriever, (duration - 1) * 1000 * i / 7, 160);
+                if (frame != null) {
+                    frames.add(frame);
+                }
             }
             handler.post(() -> {
                 if (closed) {
@@ -330,6 +337,34 @@ public final class VideoTrimActivity extends AppCompatActivity {
             return new VideoFrameTimes(values);
         } finally {
             extractor.release();
+        }
+    }
+
+    /**
+     * 读视频之前，先把这个副本里的剪辑列表（elst）归零。
+     *
+     * <p>有些厂商转出来的 mp4 会在**视频轨**上写一条「从媒体第 N 秒开始播、播 M 秒」的
+     * 编辑列表，而媒体本身没有那么多余量 —— 越出媒体末尾的那段根本没有素材。
+     * Android 的 MP4 解析器（平台的 MediaExtractor / MediaMetadataRetriever、media3 的
+     * Mp4Extractor）默认**认这份编辑列表**，于是能解出的画面比 mvhd 声称的整段短；
+     * 后面按整段时长去取帧就会取到媒体之外，{@code getScaledFrameAtTime} 返回 null，
+     * 导入直接失败（真样本：媒体 12.4s，elst 写「从第 6 秒播 12.4 秒」，实际只有 6.4s 画面）。
+     *
+     * <p>归零只改 4 字节、不动 box 长度，文件仍是合法 mp4；改完平台解析器、取帧器和
+     * media3 三边看到的是同一条时间轴（媒体的原始时间轴），完整画面就能用了。
+     *
+     * <p>改的是 App 自己这份副本（收件箱里的、或相册档缓存里的），用户原件不动；
+     * 最终入库的「原图」是 App 生成的 live（封面 + 重编码的干净 mp4 + 尾标），
+     * 不含这份源文件的字节。
+     *
+     * <p>改不动的情况（多条编辑列表、空编辑、改了仍然越界）只提示一句，
+     * 后面取帧还有退到首帧的兜底，不会整个导入失败。
+     */
+    private void normalizeSource() {
+        Mp4EditListFix.Result result = Mp4EditListFix.normalizeVideoEditList(source);
+        if (result.state == Mp4EditListFix.State.UNFIXABLE) {
+            Log.w(TAG, "视频剪辑列表归零跳过：" + result.reason);
+            handler.post(() -> Toast.makeText(this, R.string.video_trim_editlist, Toast.LENGTH_LONG).show());
         }
     }
 
@@ -766,7 +801,25 @@ public final class VideoTrimActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 取一帧；取不到就退到首帧。
+     *
+     * <p>退到首帧而不是直接失败：容器带剪辑信息、或请求点落在媒体末尾之外时，
+     * 宁可给一张不精确的画面，也别把整个导入打断（取帧失败会一路冒到「视频处理失败」）。
+     */
     private static Bitmap frameAtUs(MediaMetadataRetriever retriever, long timeUs, int maxSide) throws IOException {
+        Bitmap bitmap = frameAtUsOrNull(retriever, timeUs, maxSide);
+        if (bitmap == null) {
+            bitmap = frameAtUsOrNull(retriever, 0, maxSide);
+        }
+        if (bitmap == null) {
+            throw new IOException("无法提取视频帧");
+        }
+        return bitmap;
+    }
+
+    /** 取一帧，取不到返回 null（不抛）。 */
+    private static Bitmap frameAtUsOrNull(MediaMetadataRetriever retriever, long timeUs, int maxSide) {
         Bitmap bitmap;
         if (Build.VERSION.SDK_INT >= 27) {
             // 系统提帧已转正；方形边界框等比缩放，不能把横向编码宽高当作竖向帧的边界。
@@ -781,9 +834,6 @@ public final class VideoTrimActivity extends AppCompatActivity {
                 bitmap.recycle();
                 bitmap = resized;
             }
-        }
-        if (bitmap == null) {
-            throw new IOException("无法提取视频帧");
         }
         return bitmap;
     }

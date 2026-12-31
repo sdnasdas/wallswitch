@@ -64,9 +64,11 @@ public final class LivePhotoFiles {
     }
 
     private static boolean videoBrand(String value) {
+        // "qt  "（带两个空格）是 QuickTime 品牌：部分 iPhone 录屏/裁剪导出的 .mp4 只写 qt，不写 isom/mp4*
         return value.equals("isom") || value.startsWith("iso") || value.equals("mp41")
                 || value.equals("mp42") || value.equals("avc1") || value.equals("hvc1")
-                || value.equals("M4V ") || value.equals("MSNV") || value.equals("dash");
+                || value.equals("M4V ") || value.equals("MSNV") || value.equals("dash")
+                || value.equals("qt  ");
     }
 
     public static void write(File jpeg, File mp4, File output, long coverTimeMs) throws IOException {
